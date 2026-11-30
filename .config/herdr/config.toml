@@ -26,6 +26,8 @@ pane_history = true
 
 [ui]
 accent = "#f6c17"
+# WSL defaults to a drawn cursor, which hides the real cursor from Ghostty cursor shaders.
+host_cursor = "native"
 pane_gaps = true
 
 agent_panel_sort = "priority"
