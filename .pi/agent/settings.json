@@ -12,10 +12,19 @@
     "npm:@narumitw/pi-usage",
     "npm:@cortexkit/pi-anthropic-auth@2.16.6"
   ],
-  "defaultTools": ["+codemode"],
+  "defaultTools": [
+    "+codemode"
+  ],
   "defaultThinkingLevel": "high",
-  "skills": ["~/.claude/skills", "~/.codex/skills", "../.claude/skills"],
-  "newLine": ["shift+enter", "ctrl+j"],
+  "skills": [
+    "~/.claude/skills",
+    "~/.codex/skills",
+    "../.claude/skills"
+  ],
+  "newLine": [
+    "shift+enter",
+    "ctrl+j"
+  ],
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "enabledModels": [
@@ -32,7 +41,7 @@
     "{\"source\":\"npm:pi-footer\",\"scope\":\"user\"}": "0.5.1",
     "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "46.1.1",
     "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.0",
-    "{\"source\":\"npm:@narumitw/pi-usage\",\"scope\":\"user\"}": "0.70.5"
+    "{\"source\":\"npm:@narumitw/pi-usage\",\"scope\":\"user\"}": "0.70.6"
   },
   "hideThinkingBlock": true,
   "notices": {

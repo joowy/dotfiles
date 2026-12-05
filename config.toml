@@ -103,6 +103,7 @@ login_shell = "zsh"
 
 # --- repositories cloned before dotfiles (run order step 4) -----------------
 [bootstrap.repos]
-"~/repos/herdr-nvim" = { url = "https://github.com/joowy/herdr-nvim.git" }
+# A fork: `forksync` keeps feat/my-changes rebased on the original's main.
+"~/repos/herdr-nvim" = { url = "https://github.com/joowy/herdr-nvim.git", ref = "feat/my-changes" }
 "~/repos/pi-private-folder-guard" = { url = "https://github.com/joowy/pi-private-folder-guard.git" }
 "~/repos/docker-images" = { url = "https://github.com/joowy/docker-images.git" }
