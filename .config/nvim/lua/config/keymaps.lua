@@ -4,6 +4,16 @@
 
 vim.keymap.set("t", "<esc><esc>", "<C-\\><C-n>")
 
+-- Esc in Normal mode: clear multicursors, plus LazyVim's default behavior
+-- (clear search highlight, stop snippet). Needed because herdr-splits takes
+-- over <C-l>, which normally clears multicursors.
+vim.keymap.set("n", "<esc>", function()
+  local multicursorNamespace = vim.api.nvim_create_namespace("nvim.multicursor")
+  vim.api.nvim_buf_clear_namespace(0, multicursorNamespace, 0, -1)
+  vim.cmd("nohlsearch")
+  LazyVim.cmp.actions.snippet_stop()
+end, { desc = "Clear multicursors, search highlight, and snippet" })
+
 -- Copy relative path to system clipboard with notification
 vim.keymap.set("n", "<leader>cF", function()
   local path = vim.fn.expand("%")
