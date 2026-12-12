@@ -1,8 +1,8 @@
 ---
 name: Fixer
 description: Applies review findings with the smallest correct edits. Used by codemode workflows such as review-lenses.
-tools: [read, bash, edit, write, grep, find]
-exclude_extensions: [pi-subagents-lite]
+tools: [read, bash, edit, write, grep, find, codemode, tool_search]
+exclude_extensions: [pi-subagents-lite, herdr-pane-name, pi-footer, pi-context-view, pi-slash-suggest, tps, pi-usage, workflow-runner]
 tier: default
 model: anthropic/claude-sonnet-5-5
 thinking: high

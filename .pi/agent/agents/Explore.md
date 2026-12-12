@@ -2,6 +2,7 @@
 name: Explore
 description: Fast codebase exploration agent (read-only), can ask clarifying questions
 tools: [read, bash, grep, find, ask_user_question, codemode, tool_search]
+exclude_extensions: [pi-subagents-lite, herdr-pane-name, pi-footer, pi-context-view, pi-slash-suggest, tps, pi-usage, workflow-runner]
 tier: fast
 model: anthropic/claude-haiku-5-5
 ---

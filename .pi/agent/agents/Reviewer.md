@@ -2,6 +2,7 @@
 name: Reviewer
 description: Versatile review specialist for code diffs, plans, proposed solutions, codebase health, and PR/issue validation
 tools: [read, grep, bash, ask_user_question, codemode, tool_search]
+exclude_extensions: [pi-subagents-lite, herdr-pane-name, pi-footer, pi-context-view, pi-slash-suggest, tps, pi-usage, workflow-runner]
 tier: default
 model: anthropic/claude-sonnet-5-5
 thinking: high
