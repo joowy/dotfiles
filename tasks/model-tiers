@@ -30,11 +30,9 @@ const { execFileSync } = require("node:child_process");
 const TIER_NAMES = ["fast", "default", "large"];
 const agentDirectory = path.join(os.homedir(), ".pi", "agent");
 const tiersPath = path.join(agentDirectory, "model-tiers.json");
-// ~/.pi/agent/agents holds real copies (subagents-lite skips symlinks), so the
-// task edits the sources next to the real model-tiers.json and then refreshes
-// the copies with `mise dot apply`.
+// ~/.pi/agent/agents is a symlink to the repository directory, so the task
+// edits the sources next to the real model-tiers.json directly.
 const agentsDirectory = path.join(path.dirname(fs.realpathSync(tiersPath)), "agents");
-const deployedAgentsDirectory = path.join(agentDirectory, "agents");
 const judgeConfigPath = path.join(agentDirectory, "extensions", "permission-judge", "config.json");
 const herdrSettingsPath = path.join(agentDirectory, "pi-herdr.json");
 const subagentsPath = path.join(agentDirectory, "subagents-lite.json");
@@ -224,12 +222,5 @@ for (const { filePath, content, notes } of plannedWrites) {
   console.log(`${isDryRun ? "would update" : "updating"} ${filePath}`);
   for (const note of notes) console.log(`  ${note}`);
   if (!isDryRun) fs.writeFileSync(filePath, content);
-}
-if (!isDryRun && plannedWrites.some(({ filePath }) => filePath.startsWith(agentsDirectory + path.sep))) {
-  try {
-    execFileSync("mise", ["dot", "apply", deployedAgentsDirectory], { stdio: "inherit" });
-  } catch (error) {
-    fail(`agent sources changed but mise dot apply failed: ${error.message}`);
-  }
 }
 console.log(isDryRun ? "model-tiers: dry run, nothing written." : "model-tiers: done. Run /reload in pi.");
