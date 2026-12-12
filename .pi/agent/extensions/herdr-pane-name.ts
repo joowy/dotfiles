@@ -583,6 +583,16 @@ function notify(
 
 // --- Extension --------------------------------------------------------------
 
+/**
+ * Only the TUI session owns the pane. pi-subagents-lite runs subagents in this
+ * same process with the same HERDR_PANE_ID, and their sessions run in "print"
+ * mode. Without this check a subagent renames its parent's pane, for example
+ * to "Explore#a1b2c3d4" when lite names the child session.
+ */
+function ownsPane(ctx: ExtensionContext | undefined): boolean {
+  return ctx?.mode === "tui";
+}
+
 export default function herdrPaneNameExtension(pi: ExtensionAPI) {
   const endpoint = socketEndpoint();
   const paneId = process.env.HERDR_PANE_ID;
@@ -705,6 +715,7 @@ export default function herdrPaneNameExtension(pi: ExtensionAPI) {
     description:
       "Rename the Herdr pane label from the conversation or an explicit title",
     handler: async (args: string, ctx: ExtensionCommandContext) => {
+      if (!ownsPane(ctx)) return;
       await ctx.waitForIdle();
       if (renameInFlight) await renameInFlight;
 
@@ -737,7 +748,8 @@ export default function herdrPaneNameExtension(pi: ExtensionAPI) {
     },
   });
 
-  pi.on("session_start", async () => {
+  pi.on("session_start", async (_event, ctx: ExtensionContext) => {
+    if (!ownsPane(ctx)) return;
     cancelRename();
     appliedLabel = undefined;
     labelInProgress = undefined;
@@ -757,6 +769,7 @@ export default function herdrPaneNameExtension(pi: ExtensionAPI) {
   // The label is set after the turn, when the first prompt is already on the
   // branch, so no separate turn-start capture is needed.
   pi.on("agent_end", (_event, ctx: ExtensionContext) => {
+    if (!ownsPane(ctx)) return;
     const naming = readNamingSettings();
     if (!naming.enabled) return;
     if (appliedLabel !== undefined || hasAttempted || renameInFlight) return;
@@ -775,7 +788,8 @@ export default function herdrPaneNameExtension(pi: ExtensionAPI) {
   // pi announces its own renames here; mirror them onto the pane. Anything
   // already generated or in flight is dropped so a slow title cannot overwrite
   // a name the user just chose.
-  pi.on("session_info_changed", async (event) => {
+  pi.on("session_info_changed", async (event, ctx: ExtensionContext) => {
+    if (!ownsPane(ctx)) return;
     const naming = readNamingSettings();
     const normalized = compactTitle(event.name ?? "", naming.maxChars);
     if (
@@ -789,7 +803,8 @@ export default function herdrPaneNameExtension(pi: ExtensionAPI) {
     await applyLabel(normalized);
   });
 
-  pi.on("session_shutdown", async (event) => {
+  pi.on("session_shutdown", async (event, ctx: ExtensionContext) => {
+    if (!ownsPane(ctx)) return;
     const inFlight = renameInFlight;
     cancelRename();
 
