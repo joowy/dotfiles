@@ -76,7 +76,7 @@ Notes and practice work live in separate repositories, not in this checkout:
 
 | Repository                       | Branch   | Hosted at                       |
 | -------------------------------- | -------- | ------------------------------- |
-| `~/repos/Obsidian`               | `main`   | `joowy/Obsidian` (private)      |
+| `~/obsidian`                     | `main`   | `joowy/Obsidian` (private)      |
 | `~/repos/LeetCode`               | `master` | `joowy/LeetCode`                |
 | `~/repos/leetcode-visualization` | `main`   | `joowy/leetcode-visualization`  |
 

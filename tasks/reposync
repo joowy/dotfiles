@@ -19,7 +19,7 @@
 # and the machine label in commit messages with REPOSYNC_MACHINE_NAME.
 set -euo pipefail
 
-readonly DEFAULT_REPOSITORIES="$HOME/repos/Obsidian:$HOME/repos/LeetCode:$HOME/repos/leetcode-visualization"
+readonly DEFAULT_REPOSITORIES="$HOME/obsidian:$HOME/repos/LeetCode:$HOME/repos/leetcode-visualization"
 
 readonly EXIT_OK=0
 readonly EXIT_FAILED=1
