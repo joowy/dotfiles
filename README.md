@@ -21,7 +21,8 @@ it to `~/.config/mise` on every machine.
 ## New machine
 
 ```bash
-sudo pacman -S --needed mise git
+sudo pacman -S --needed mise git github-cli
+gh auth login && gh auth setup-git   # the vault repository is private
 mise bootstrap --adopt 'joowy/dotfiles?ref=main'
 ```
 
@@ -29,9 +30,29 @@ Adoption clones this repository into `~/.config/mise` and then runs bootstrap
 in its fixed order: packages, repositories, dotfiles, login shell, tools, then
 the `bootstrap` task. Preview it first with `--dry-run`.
 
-## Refresh a machine
+The repositories step clones the vault to `~/obsidian` and
+`meal-prep-planner` to `~/repos/`. The vault must exist before the
+`bootstrap` task, because the private guard installer refuses to run without
+it. Do not run pi or capture a note before then: anything that writes to
+`~/obsidian/raw/` creates `~/obsidian`, and the clone then fails.
+
+After bootstrap, finish the vault by hand:
 
 ```bash
+cd ~/obsidian
+mise trust mise.toml
+uv sync          # builds .venv, installs meal-prep-planner
+```
+
+Then open Obsidian and pick "Open folder as vault" on `~/obsidian`.
+
+## Refresh a machine
+
+Run `reposync` first. A repository with uncommitted changes, which the vault
+usually has, stops the whole repositories step.
+
+```bash
+reposync                    # commit and push the vault and other repos
 mise bootstrap --update     # fast-forward the checkout, then apply
 mise bootstrap status       # what still differs from the config
 mise bootstrap plan         # resource-level changes

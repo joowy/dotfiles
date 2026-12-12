@@ -95,9 +95,11 @@ install_pi() {
   # The installer rewrites ~/.config/obsidian-private-guard/config.json from
   # its own defaults. Those defaults match the rendered dotfile template, so a
   # bootstrap run leaves no dotfile drift. Change both together.
+  # --vault skips the installer's search for a .obsidian folder, which can
+  # pick a stale copy. [bootstrap.repos] clones the vault before this runs.
   if [ -x "$HOME/repos/pi-private-folder-guard/install.sh" ]; then
     say "installing the obsidian private guard"
-    "$HOME/repos/pi-private-folder-guard/install.sh"
+    "$HOME/repos/pi-private-folder-guard/install.sh" --vault "$HOME/obsidian"
   else
     warn "$HOME/repos/pi-private-folder-guard is missing, skipping the guard"
   fi

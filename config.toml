@@ -107,3 +107,9 @@ login_shell = "zsh"
 "~/repos/herdr-nvim" = { url = "https://github.com/joowy/herdr-nvim.git", ref = "feat/my-changes" }
 "~/repos/pi-private-folder-guard" = { url = "https://github.com/joowy/pi-private-folder-guard.git" }
 "~/repos/docker-images" = { url = "https://github.com/joowy/docker-images.git" }
+# The vault. Private, so log in to GitHub first. It must exist before the
+# bootstrap task, because the private guard installer needs it. A dirty
+# vault stops this step: run `reposync` before `mise bootstrap`.
+"~/obsidian" = { url = "https://github.com/joowy/Obsidian.git" }
+# The vault's pyproject.toml installs this from an absolute path.
+"~/repos/meal-prep-planner" = { url = "https://github.com/joowy/meal-prep-planner.git" }

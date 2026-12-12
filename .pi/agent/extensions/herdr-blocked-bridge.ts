@@ -45,6 +45,16 @@
 // the successor reports normally. Reload, new, resume, and fork keep this
 // process alive and therefore keep their claim.
 //
+// Bridge 4 — session switches:
+// Herdr ties a pane to one pi session file. It moves the pane to a new session
+// only on a `pane.report_agent_session` message that names a session-start
+// reason ("new", "resume", "fork") and carries a `seq` higher than the last one
+// it accepted. The managed integration sends that message, but with its stale
+// sequence, so Herdr drops it. Every later state report then carries the new
+// session path, Herdr treats it as a conflicting session, and the pane freezes
+// on its last state until pi exits. This bridge sends the session-start message
+// on its own sequence, then re-publishes the current state for the new session.
+//
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -261,6 +271,29 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
+	/** Herdr switches the pane to a new session only on this message; see Bridge 4. */
+	function reportSessionStart(reason: string): Promise<void> {
+		if (!sessionRef.agent_session_path && !sessionRef.agent_session_id) return Promise.resolve();
+		// One sequence for both attempts, like releasePane.
+		const payload = {
+			id: `${SOURCE}:session:${Date.now()}:${Math.random().toString(36).slice(2)}`,
+			method: "pane.report_agent_session",
+			params: {
+				pane_id: process.env.HERDR_PANE_ID,
+				source: SOURCE,
+				agent: AGENT,
+				seq: nextLifecycleSeq(),
+				session_start_source: reason,
+				...sessionRef,
+			},
+		};
+		debugLog("session start", { reason, ...sessionRef });
+		return sendPayload(payload, 500).then((delivered) => {
+			if (delivered) return;
+			return sendPayload(payload, 1500).then(() => undefined);
+		});
+	}
+
 	/** The pane keeps a claim from a dead process, so the successor's reports are dropped. */
 	function releasePane(): Promise<void> {
 		// One sequence for both attempts: it outranks every report this process made
@@ -409,7 +442,7 @@ export default function (pi: ExtensionAPI) {
 		return releasePane();
 	});
 
-	pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", (event, ctx) => {
 		const context = ctx as { mode?: string; isIdle?: () => boolean };
 		if (context?.mode !== "tui") {
 			// A child session instance publishes its own runs for the root to read.
@@ -419,6 +452,18 @@ export default function (pi: ExtensionAPI) {
 		rootSession = true;
 		captureSessionRef(ctx);
 		mainActive = context?.isIdle?.() === false;
+		const reason = (event as { reason?: string } | undefined)?.reason;
+		// Herdr accepts a pi session switch only for these reasons. Startup and
+		// reload keep the session the managed integration already reported.
+		if (reason === "new" || reason === "resume" || reason === "fork") {
+			// Herdr clears the pane's state when it switches sessions, so the next
+			// publish must not be skipped as a repeat of the previous session's state.
+			lastPublishedState = undefined;
+			lastPublishedMessage = undefined;
+			// The state report must follow the session switch, or Herdr ignores it.
+			void reportSessionStart(reason).then(() => schedulePublish());
+			return;
+		}
 		// Covers subagent runs restored from a previous session: pi-subagents
 		// re-emits their busy state during startup, possibly before rootSession
 		// was set here.

@@ -4,6 +4,8 @@ Spell out all names fully: Do not abbreviate variable, function, class, property
 
 Acronyms and Initialisms are permitted: Well-established domain acronyms and initialisms (e.g., HTTP, API, URL, JSON, ID, RAM) may be used, provided they follow the project's casing conventions (e.g., fetchApiData, jsonResponse, userId).
 
+Use AskUserQuestion tool when asking questions
+
 ## Style
 
 I have ADHD. When communicating with me, be clear and concise.
@@ -20,4 +22,6 @@ When you think you want to use an emdash, you always choose something else. You 
 
 ## Important Folders
 
-~/repos/
+- `~/repos/`: My local git clones of code projects: my own tools, other people's projects, and practice repos like LeetCode.
+- `~/.config/mise/`: My dotfiles git repo, which is also the global mise config and links config files into my home folder.
+- `~/obsidian/`: My knowledge base, with its own rules in `AGENTS.md` and `99-meta/`.
