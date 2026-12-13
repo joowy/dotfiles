@@ -101,19 +101,6 @@ pi() {
 }
 # <<< obsidian-private-guard (pi-safe) <<<
 #--------------------------------------------------
-# Aliases
-#--------------------------------------------------
-alias gs='git status'
-alias c='clear'
-alias n='nvim'
-alias open='dolphin'
-alias laz='lazygit'
-alias cl="claude"
-
-alias pih="pi --model anthropic/claude-haiku-5-5"
-alias pis="pi --model anthropic/claude-sonnet-5-5"
-alias pio="pi --model anthropic/claude-opus-5-5"
-#--------------------------------------------------
 # herdr completion
 #--------------------------------------------------
 if command -v herdr &>/dev/null && [[ ! -f ~/.zfunc/_herdr ]]; then
@@ -133,3 +120,18 @@ zstyle ':fzf-tab:complete:*' fzf-preview '
      elif [[ -n $realpath && -f $realpath ]]; then
        bat --style=numbers --color=always --line-range=:500 -- "$realpath"
      fi'
+
+#--------------------------------------------------
+# Aliases
+#--------------------------------------------------
+alias gs='git status'
+alias c='clear'
+alias n='nvim'
+alias open='dolphin'
+alias laz='lazygit'
+alias cl="claude"
+alias lsa='eza --long --all --icons=auto --no-permissions --no-user --header --sort=modified --reverse --modified --created'
+
+alias pih="pi --model anthropic/claude-haiku-5-5"
+alias pis="pi --model anthropic/claude-sonnet-5-5"
+alias pio="pi --model anthropic/claude-opus-5-5"
