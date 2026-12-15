@@ -1,6 +1,5 @@
 {
   "enabled": true,
-  "judgeTier": "fast",
   "judgeModel": "anthropic/claude-haiku-5-5",
   "timeoutMs": 20000,
   "maxTokens": 1200,

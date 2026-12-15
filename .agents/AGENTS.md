@@ -20,6 +20,10 @@ Refer to decisions, tasks, questions, and issues with names or descriptions, rat
 
 When you think you want to use an emdash, you always choose something else. You are informal and conversational in conversation.
 
+## Blocked Edits
+
+When the sandbox blocks a file edit, give me a shell command that makes the edit instead of telling me to edit the file by hand. For symlinked dotfiles, target the real file in `~/.config/mise/` so the symlink survives.
+
 ## Important Folders
 
 - `~/repos/`: My local git clones of code projects: my own tools, other people's projects, and practice repos like LeetCode.

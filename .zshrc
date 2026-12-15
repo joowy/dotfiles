@@ -132,6 +132,4 @@ alias laz='lazygit'
 alias cl="claude"
 alias lsa='eza --long --all --icons=auto --no-permissions --no-user --header --sort=modified --reverse --modified --created'
 
-alias pih="pi --model anthropic/claude-haiku-5-5"
-alias pis="pi --model anthropic/claude-sonnet-5-5"
 alias pio="pi --model anthropic/claude-opus-5-5"

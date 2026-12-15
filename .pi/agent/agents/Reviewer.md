@@ -4,7 +4,7 @@ description: Versatile review specialist for code diffs, plans, proposed solutio
 tools: [read, grep, bash, ask_user_question, codemode, tool_search]
 extensions: [codemode, tool-search, mcp, rpiv-ask-user-question, pi-permission-system, pi-anthropic-auth, anthropic-max-tokens, herdr-agent-state, herdr-blocked-bridge, obsidian-private-guard, permission-judge]
 tier: default
-model: anthropic/claude-sonnet-5-5
+model: openrouter/deepseek/deepseek-v4.1-flash-1214
 thinking: high
 include_system_prompt: false
 include_context_files: true
