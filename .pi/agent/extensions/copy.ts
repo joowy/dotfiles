@@ -50,7 +50,6 @@ export type CopyChoice = {
 };
 
 export type AssistantReply = {
-  ordinal: number;
   text: string;
   blocks: CodeBlock[];
 };
@@ -62,7 +61,7 @@ const COPY_WIDGET_KEY = "copy-picker";
 const COPY_SHORTCUTS: readonly KeyId[] = ["alt+c", "ctrl+alt+c", "ctrl+super+c"];
 const TERMINAL_INPUT_SHORTCUTS: readonly KeyId[] = ["alt+c", "ctrl+alt+c"];
 
-type PickerResult = { code: string } | undefined;
+type PickerResult = string | undefined;
 
 type TerminalInputResult = { consume?: boolean; data?: string } | undefined;
 
@@ -82,50 +81,18 @@ export function handleCopyTerminalInput(
   return { consume: true };
 }
 
-function resolveEntries(context: CopyContext): SessionEntry[] {
-  const sessionManager = context.sessionManager;
-  const entries =
-    typeof sessionManager.getBranch === "function"
-      ? sessionManager.getBranch()
-      : sessionManager.getEntries();
-  return Array.isArray(entries) ? entries : [];
+function assistantMessageText(message: AssistantMessage): string {
+  return message.content
+    .flatMap((content) => (content.type === "text" ? [content.text] : []))
+    .join("\n");
 }
 
-function assistantMessageHasText(message: AssistantMessage): boolean {
-  return message.content.some((content) => content.type === "text" && content.text.trim().length > 0);
-}
-
-function assistantMessageText(entry: SessionEntry): string {
-  if (entry.type !== "message") {
-    return "";
-  }
-
-  const message = entry.message;
-  if (message.role !== "assistant" || !Array.isArray(message.content)) {
-    return "";
-  }
-
-  const textParts: string[] = [];
-  for (const content of message.content) {
-    if (content.type === "text" && typeof content.text === "string") {
-      textParts.push(content.text);
-    }
-  }
-  return textParts.join("\n");
-}
-
-function isAssistantReply(message: AssistantMessage): boolean {
-  if (message.stopReason !== "stop" && !assistantMessageHasText(message)) {
-    return false;
-  }
-  return true;
-}
-
+/** Returns assistant replies that contain text, newest first. */
 export function collectAssistantReplies(
   entries: SessionEntry[],
   limit = DEFAULT_REPLY_LIMIT,
 ): AssistantReply[] {
-  const collected: AssistantReply[] = [];
+  const replies: AssistantReply[] = [];
 
   for (const entry of entries) {
     if (entry.type !== "message") {
@@ -136,40 +103,14 @@ export function collectAssistantReplies(
     if (message.role !== "assistant") {
       continue;
     }
-    if (!isAssistantReply(message)) {
-      continue;
-    }
 
-    const text = assistantMessageText(entry);
-    if (!text.trim()) {
-      continue;
+    const text = assistantMessageText(message);
+    if (text.trim()) {
+      replies.push({ text, blocks: extractCodeBlocks(text) });
     }
-
-    collected.push({ ordinal: 0, text, blocks: extractCodeBlocks(text) });
   }
 
-  const tail = limit > 0 ? collected.slice(-limit) : collected.slice();
-  return tail.map((reply, index) => ({ ...reply, ordinal: index + 1 }));
-}
-
-function getLatestAssistantText(entries: SessionEntry[]): string | undefined {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index];
-    if (entry.type !== "message") {
-      continue;
-    }
-
-    const message = entry.message;
-    if (message.role !== "assistant") {
-      continue;
-    }
-    if (!isAssistantReply(message)) {
-      continue;
-    }
-
-    return assistantMessageText(entry).trim() || undefined;
-  }
-  return undefined;
+  return (limit > 0 ? replies.slice(-limit) : replies).reverse();
 }
 
 type FenceOpen = { character: "`" | "~"; length: number; indent: string; language: string };
@@ -235,11 +176,14 @@ function lineCount(text: string): number {
   return text === "" ? 0 : text.split("\n").length;
 }
 
+function describeLineCount(text: string): string {
+  const count = lineCount(text);
+  return `${count} line${count === 1 ? "" : "s"}`;
+}
+
 function describeBlock(block: CodeBlock): string {
-  const codeLines = block.code.split("\n");
-  const firstLine = codeLines.find((line) => line.trim())?.trim().slice(0, 60) || "(blank)";
-  const lines = block.code === "" ? 0 : codeLines.length;
-  return `${block.index}. ${block.language || "text"} (${lines} line${lines === 1 ? "" : "s"}) ${firstLine}`;
+  const firstLine = block.code.split("\n").find((line) => line.trim())?.trim().slice(0, 60) || "(blank)";
+  return `${block.index}. ${block.language || "text"} (${describeLineCount(block.code)}) ${firstLine}`;
 }
 
 export function wrapIndex(index: number, delta: number, count: number): number {
@@ -250,11 +194,7 @@ export function wrapIndex(index: number, delta: number, count: number): number {
 }
 
 export function responseTabLabels(count: number): string[] {
-  const labels: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    labels.push(index === 0 ? "Current" : `Prev ${index}`);
-  }
-  return labels;
+  return Array.from({ length: count }, (_, index) => (index === 0 ? "Current" : `Prev ${index}`));
 }
 
 export function tabWindow(
@@ -341,58 +281,42 @@ export function fuzzyScore(text: string, query: string): number {
 }
 
 export function filterCopyChoices(items: CopyChoice[], query: string): CopyChoice[] {
-  const trimmedQuery = query.trim();
-  if (!trimmedQuery) {
+  const tokens = query.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
     return items.slice();
   }
 
-  const tokens = trimmedQuery.split(/\s+/);
-
-  const scored: { item: CopyChoice; score: number; order: number }[] = [];
-  items.forEach((item, order) => {
-    const haystack = item.labelOnly
-      ? item.label
-      : `${item.label}\n${item.language}\n${item.code}`;
-
-    let total = 0;
-    let matched = true;
-    for (const token of tokens) {
-      const score = fuzzyScore(haystack, token);
-      if (score < 0) {
-        matched = false;
-        break;
-      }
-      total += score;
-    }
-
-    if (matched) {
-      scored.push({ item, score: total, order });
-    }
-  });
-
-  scored.sort((left, right) => right.score - left.score || left.order - right.order);
-  return scored.map((entry) => entry.item);
+  // Array.prototype.sort is stable, so equal scores keep their original order.
+  return items
+    .map((item) => {
+      const haystack = item.labelOnly
+        ? item.label
+        : `${item.label}\n${item.language}\n${item.code}`;
+      const scores = tokens.map((token) => fuzzyScore(haystack, token));
+      const score = scores.some((tokenScore) => tokenScore < 0)
+        ? -1
+        : scores.reduce((sum, tokenScore) => sum + tokenScore, 0);
+      return { item, score };
+    })
+    .filter((entry) => entry.score >= 0)
+    .sort((left, right) => right.score - left.score)
+    .map((entry) => entry.item);
 }
 
 export function createCopyChoices(reply: AssistantReply): CopyChoice[] {
-  const choices: CopyChoice[] = [
+  return [
     {
       label: "Copy entire message",
       code: reply.text.trim(),
       language: "",
       labelOnly: true,
     },
-  ];
-
-  for (const block of reply.blocks) {
-    choices.push({
+    ...reply.blocks.map((block) => ({
       label: describeBlock(block),
       code: block.code,
       language: block.language,
-    });
-  }
-
-  return choices;
+    })),
+  ];
 }
 
 function fenceCode(code: string, language: string): string {
@@ -411,13 +335,16 @@ function isPrintable(data: string): boolean {
 
 export class CodeBlockPickerComponent {
   private selectedIndex = 0;
-  private replyIndex: number;
+  /** Index into replies, which are newest first, so 0 is the "Current" tab. */
+  private replyIndex = 0;
   private readonly choicesByReply: CopyChoice[][];
   private readonly maximumChoiceCount: number;
+  /** Always empty when searching is false. */
   private query = "";
   private searching = false;
 
   constructor(
+    /** Newest first. */
     private readonly replies: AssistantReply[],
     private readonly theme: Theme,
     private readonly markdownTheme: MarkdownTheme,
@@ -425,15 +352,7 @@ export class CodeBlockPickerComponent {
     private readonly done: (result: PickerResult) => void,
   ) {
     this.choicesByReply = replies.map((reply) => createCopyChoices(reply));
-    this.maximumChoiceCount = this.choicesByReply.reduce(
-      (maximum, choices) => Math.max(maximum, choices.length),
-      1,
-    );
-    this.replyIndex = Math.max(0, this.replies.length - 1);
-  }
-
-  private activeQuery(): string {
-    return this.searching ? this.query : "";
+    this.maximumChoiceCount = Math.max(1, ...this.choicesByReply.map((choices) => choices.length));
   }
 
   private currentChoices(): CopyChoice[] {
@@ -441,7 +360,23 @@ export class CodeBlockPickerComponent {
   }
 
   private visibleChoices(): CopyChoice[] {
-    return filterCopyChoices(this.currentChoices(), this.activeQuery());
+    return filterCopyChoices(this.currentChoices(), this.query);
+  }
+
+  private setQuery(query: string): void {
+    this.query = query;
+    this.selectedIndex = 0;
+    this.tui.requestRender();
+  }
+
+  private setSearchMode(searching: boolean): void {
+    this.searching = searching;
+    this.setQuery("");
+  }
+
+  private moveSelection(delta: number): void {
+    this.selectedIndex = wrapIndex(this.selectedIndex, delta, this.visibleChoices().length);
+    this.tui.requestRender();
   }
 
   private switchReply(delta: number): void {
@@ -449,26 +384,13 @@ export class CodeBlockPickerComponent {
       return;
     }
     this.replyIndex = wrapIndex(this.replyIndex, delta, this.replies.length);
-    this.selectedIndex = 0;
-    this.searching = false;
-    this.query = "";
-    this.tui.requestRender();
-  }
-
-  private exitSearch(): void {
-    this.searching = false;
-    this.query = "";
-    this.selectedIndex = 0;
-    this.tui.requestRender();
+    this.setSearchMode(false);
   }
 
   private renderTabStrip(innerWidth: number): string {
-    const replyCount = this.replies.length;
-    const activeDisplayIndex = replyCount - 1 - this.replyIndex;
-    const labels = responseTabLabels(replyCount);
-    const cells = labels.map((label) => ` ${label} `);
+    const cells = responseTabLabels(this.replies.length).map((label) => ` ${label} `);
     const cellWidths = cells.map((cell) => visibleWidth(cell));
-    const tabView = tabWindow(cellWidths, activeDisplayIndex, innerWidth);
+    const tabView = tabWindow(cellWidths, this.replyIndex, innerWidth);
     const scrolling = tabView.leftMore || tabView.rightMore;
 
     const borderStyle = (value: string) => this.theme.fg("border", value);
@@ -486,7 +408,7 @@ export class CodeBlockPickerComponent {
         visibleColumnCount += 1;
       }
       output +=
-        index === activeDisplayIndex
+        index === this.replyIndex
           ? this.theme.fg("accent", cells[index])
           : this.theme.fg("dim", cells[index]);
       visibleColumnCount += cellWidths[index];
@@ -515,9 +437,8 @@ export class CodeBlockPickerComponent {
 
     const innerWidth = listWidth + previewWidth + 1;
     const boxRows = maximumHeight - 2;
-    const showSearch = this.searching;
-    const showStrip = this.replies.length > 1;
-    const searchRows = showSearch ? 1 : 0;
+    const hasMultipleReplies = this.replies.length > 1;
+    const searchRows = this.searching ? 1 : 0;
     const itemRows = Math.max(1, boxRows - searchRows);
 
     const offset = Math.min(
@@ -526,7 +447,7 @@ export class CodeBlockPickerComponent {
     );
 
     const leftLines: string[] = [];
-    if (showSearch) {
+    if (this.searching) {
       const counter = `${visibleChoices.length}/${this.currentChoices().length}`;
       const searchLine = `/${this.query}█  ${counter}`;
       leftLines.push(truncateToWidth(this.theme.fg("accent", searchLine), listWidth, undefined, true));
@@ -561,27 +482,17 @@ export class CodeBlockPickerComponent {
     }
 
     const borderStyle = (value: string) => this.theme.fg("border", value);
+    const splitRule = (left: string, middle: string, right: string) =>
+      borderStyle(left + "─".repeat(listWidth) + middle + "─".repeat(previewWidth) + right);
     const divider = borderStyle("│");
     const lines: string[] = [];
 
-    if (showStrip) {
-      lines.push(borderStyle("┌") + borderStyle("─".repeat(innerWidth)) + borderStyle("┐"));
+    if (hasMultipleReplies) {
+      lines.push(borderStyle("┌" + "─".repeat(innerWidth) + "┐"));
       lines.push(divider + this.renderTabStrip(innerWidth) + divider);
-      lines.push(
-        borderStyle("├") +
-          borderStyle("─".repeat(listWidth)) +
-          borderStyle("┬") +
-          borderStyle("─".repeat(previewWidth)) +
-          borderStyle("┤"),
-      );
+      lines.push(splitRule("├", "┬", "┤"));
     } else {
-      lines.push(
-        borderStyle("┌") +
-          borderStyle("─".repeat(listWidth)) +
-          borderStyle("┬") +
-          borderStyle("─".repeat(previewWidth)) +
-          borderStyle("┐"),
-      );
+      lines.push(splitRule("┌", "┬", "┐"));
     }
 
     for (let index = 0; index < boxRows; index += 1) {
@@ -590,15 +501,9 @@ export class CodeBlockPickerComponent {
       lines.push(divider + left + divider + right + divider);
     }
 
-    lines.push(
-      borderStyle("└") +
-        borderStyle("─".repeat(listWidth)) +
-        borderStyle("┴") +
-        borderStyle("─".repeat(previewWidth)) +
-        borderStyle("┘"),
-    );
+    lines.push(splitRule("└", "┴", "┘"));
 
-    const replySegment = this.replies.length > 1 ? "←/→ replies • " : "";
+    const replySegment = hasMultipleReplies ? "←/→ replies • " : "";
     const hint = this.searching
       ? ` ↑↓ navigate • enter copy • ⌫/esc back `
       : ` ${replySegment}↑↓/j/k blocks • enter copy • / search • esc/q cancel `;
@@ -610,63 +515,32 @@ export class CodeBlockPickerComponent {
   }
 
   handleInput(data: string): void {
-    const visibleChoices = this.visibleChoices();
-
+    // Keys that behave the same in browse and search mode.
     if (matchesKey(data, "ctrl+c")) {
       this.done(undefined);
-      return;
-    }
-
-    if (this.searching) {
-      if (matchesKey(data, "escape")) {
-        this.exitSearch();
-      } else if (isBackspace(data)) {
-        if (this.query.length === 0) {
-          this.exitSearch();
-        } else {
-          this.query = this.query.slice(0, -1);
-          this.selectedIndex = 0;
-          this.tui.requestRender();
-        }
-      } else if (matchesKey(data, "enter")) {
-        const item = visibleChoices[this.selectedIndex];
-        if (item) {
-          this.done({ code: item.code });
-        }
-      } else if (matchesKey(data, "up")) {
-        this.selectedIndex = wrapIndex(this.selectedIndex, -1, visibleChoices.length);
-        this.tui.requestRender();
-      } else if (matchesKey(data, "down")) {
-        this.selectedIndex = wrapIndex(this.selectedIndex, 1, visibleChoices.length);
-        this.tui.requestRender();
-      } else if (isPrintable(data)) {
-        this.query += data;
-        this.selectedIndex = 0;
-        this.tui.requestRender();
-      }
-      return;
-    }
-
-    if (data === "/") {
-      this.searching = true;
-      this.query = "";
-      this.selectedIndex = 0;
-      this.tui.requestRender();
-    } else if (matchesKey(data, "left") || matchesKey(data, "shift+tab")) {
-      this.switchReply(1);
-    } else if (matchesKey(data, "right") || matchesKey(data, "tab")) {
-      this.switchReply(-1);
-    } else if (matchesKey(data, "up") || data === "k") {
-      this.selectedIndex = wrapIndex(this.selectedIndex, -1, visibleChoices.length);
-      this.tui.requestRender();
-    } else if (matchesKey(data, "down") || data === "j") {
-      this.selectedIndex = wrapIndex(this.selectedIndex, 1, visibleChoices.length);
-      this.tui.requestRender();
     } else if (matchesKey(data, "enter")) {
-      const item = visibleChoices[this.selectedIndex];
-      if (item) {
-        this.done({ code: item.code });
+      const choice = this.visibleChoices()[this.selectedIndex];
+      if (choice) {
+        this.done(choice.code);
       }
+    } else if (matchesKey(data, "up") || (!this.searching && data === "k")) {
+      this.moveSelection(-1);
+    } else if (matchesKey(data, "down") || (!this.searching && data === "j")) {
+      this.moveSelection(1);
+    } else if (this.searching) {
+      if (matchesKey(data, "escape") || (isBackspace(data) && this.query === "")) {
+        this.setSearchMode(false);
+      } else if (isBackspace(data)) {
+        this.setQuery(this.query.slice(0, -1));
+      } else if (isPrintable(data)) {
+        this.setQuery(this.query + data);
+      }
+    } else if (data === "/") {
+      this.setSearchMode(true);
+    } else if (matchesKey(data, "left") || matchesKey(data, "shift+tab")) {
+      this.switchReply(-1);
+    } else if (matchesKey(data, "right") || matchesKey(data, "tab")) {
+      this.switchReply(1);
     } else if (matchesKey(data, "escape") || data === "q") {
       this.done(undefined);
     }
@@ -807,16 +681,13 @@ function makeCopyEditorClass(base: EditorConstructor): EditorConstructor {
 async function copyAndNotify(text: string, context: CopyContext): Promise<void> {
   try {
     await copyToClipboard(text);
-    const lines = lineCount(text);
-    const lineLabel = `${lines} line${lines === 1 ? "" : "s"}`;
-    context.ui.notify(`Copied ${lineLabel} to clipboard`, "info");
+    context.ui.notify(`Copied ${describeLineCount(text)} to clipboard`, "info");
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    context.ui.notify(`Copy failed: ${message}`, "error");
+    notifyCopyFailure(error, context);
   }
 }
 
-function notifyUnexpectedError(error: unknown, context: CopyContext): void {
+function notifyCopyFailure(error: unknown, context: CopyContext): void {
   const message = error instanceof Error ? error.message : String(error);
   context.ui.notify(`Copy failed: ${message}`, "error");
 }
@@ -829,37 +700,31 @@ async function runCopyPicker(
     await context.waitForIdle();
   }
 
-  const entries = resolveEntries(context);
-
-  if (!context.hasUI || context.mode !== "tui") {
-    const latestText = getLatestAssistantText(entries);
-    if (!latestText) {
-      context.ui.notify("No agent messages to copy yet.", "warning");
-      return;
-    }
-    await copyAndNotify(latestText, context);
-    return;
-  }
-
-  const replies = collectAssistantReplies(entries, DEFAULT_REPLY_LIMIT);
+  const replies = collectAssistantReplies(context.sessionManager.getBranch());
   if (replies.length === 0) {
     context.ui.notify("No agent messages to copy yet.", "warning");
     return;
   }
 
-  const result = await chooseCopyChoice(replies, context, setActivePicker);
-  if (result === undefined) {
+  if (!context.hasUI || context.mode !== "tui") {
+    await copyAndNotify(replies[0].text.trim(), context);
+    return;
+  }
+
+  const code = await chooseCopyChoice(replies, context, setActivePicker);
+  if (code === undefined) {
     context.ui.notify("Copy cancelled", "info");
     return;
   }
 
-  await copyAndNotify(result.code, context);
+  await copyAndNotify(code, context);
 }
 
 export default function copyExtension(pi: ExtensionAPI): void {
   let unsubscribeTerminalInput: (() => void) | undefined;
-  let sessionEpoch = 0;
-  let activeRunEpoch: number | undefined;
+  // A fresh object per run. Session events clear it, so a run from an old
+  // session cannot clear the guard for a run in the new session.
+  let activeRun: object | undefined;
   let activePicker: CodeBlockPickerComponent | undefined;
 
   function clearTerminalInputListener(): void {
@@ -868,21 +733,21 @@ export default function copyExtension(pi: ExtensionAPI): void {
   }
 
   async function runGuarded(context: CopyContext): Promise<void> {
-    if (activeRunEpoch !== undefined) {
+    if (activeRun) {
       return;
     }
 
-    const runEpoch = sessionEpoch;
-    activeRunEpoch = runEpoch;
+    const run = {};
+    activeRun = run;
     try {
       await runCopyPicker(context, (picker) => {
         activePicker = picker;
       });
     } catch (error) {
-      notifyUnexpectedError(error, context);
+      notifyCopyFailure(error, context);
     } finally {
-      if (activeRunEpoch === runEpoch && sessionEpoch === runEpoch) {
-        activeRunEpoch = undefined;
+      if (activeRun === run) {
+        activeRun = undefined;
       }
     }
   }
@@ -902,8 +767,7 @@ export default function copyExtension(pi: ExtensionAPI): void {
 
   pi.on("session_start", (_event, context) => {
     clearTerminalInputListener();
-    sessionEpoch += 1;
-    activeRunEpoch = undefined;
+    activeRun = undefined;
 
     if (!context.hasUI) {
       return;
@@ -926,8 +790,7 @@ export default function copyExtension(pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", () => {
     clearTerminalInputListener();
-    sessionEpoch += 1;
-    activeRunEpoch = undefined;
+    activeRun = undefined;
     activePicker = undefined;
   });
 }
