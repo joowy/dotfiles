@@ -1,5 +1,5 @@
 {
-  "fast": "openrouter/deepseek/deepseek-v4.1-flash-1214",
-  "default": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+  "fast": "anthropic/claude-haiku-5-5",
+  "default": "anthropic/claude-sonnet-5-5",
   "large": "anthropic/claude-opus-5-5"
 }

@@ -30,7 +30,9 @@
   "enabledModels": [
     "anthropic/claude-opus-5-5",
     "llama.cpp/Qwen4-35B-A3B-UD-Q6_K",
-    "openrouter/deepseek/deepseek-v4.1-flash-1214"
+    "openrouter/deepseek/deepseek-v4.1-flash-1214",
+    "anthropic/claude-haiku-5-5",
+    "anthropic/claude-sonnet-5-5"
   ],
   "showHardwareCursor": true,
   "quietStartup": false,
