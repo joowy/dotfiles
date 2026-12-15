@@ -5,6 +5,7 @@ tools: [read, bash, grep, find, ask_user_question, codemode, tool_search]
 extensions: [codemode, tool-search, mcp, rpiv-ask-user-question, pi-permission-system, pi-anthropic-auth, anthropic-max-tokens, herdr-agent-state, herdr-blocked-bridge, obsidian-private-guard, permission-judge]
 tier: fast
 model: openrouter/deepseek/deepseek-v4.1-flash-1214
+thinking: medium
 ---
 
 # CRITICAL: READ-ONLY MODE - NO FILE MODIFICATIONS
