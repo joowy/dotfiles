@@ -1,0 +1,707 @@
+#!/usr/bin/env -S uv run --script
+# ABOUTME: Prints the phase, criteria count and next action of every /project build, from vault notes, handoff files and local git.
+# ABOUTME: Read-only: writes no files, makes no network calls, and never refreshes or locks a git index.
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+SCRIPT_NAME = "project-status"
+SLUG_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+SLUG_MAX = 32
+REVIEW_WINDOW_S = 600
+STAMP_MINUTE_S = 60
+GIT_TIMEOUT_S = 20
+
+PHASE_ORDER = [
+    "needs-review",
+    "implemented",
+    "review findings",
+    "building",
+    "building by hand",
+    "plan approved",
+    "plan draft",
+    "promoted",
+    "unknown",
+    "grilled",
+]
+
+BULLET_RE = re.compile(r"^- `([^`]+)`:\s*(.*)$")
+ROLE_RE = re.compile(r"^(change|context|in-place)\b")
+FIELD_RES = {k: re.compile(rf"\b{k} `([^`]+)`") for k in ("branch", "base", "worktree")}
+REQUIRED = {
+    "change": ("branch", "base", "worktree"),
+    "context": ("base", "worktree"),
+    "in-place": (),
+}
+CHECKBOX_RE = re.compile(r"^\s*[-*] \[( |x|X)\] (.*)$")
+PLAN_LINK_RE = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\] — plan\b")
+FINDINGS_RE = re.compile(r"^## Project review findings \((\d{4}-\d{2}-\d{2} \d{2}:\d{2})\)")
+HEADING_RE = re.compile(r"^(#{1,2}) (.+?)\s*$")
+
+
+def usage() -> str:
+    return f"""Usage: {SCRIPT_NAME} [--vault DIR] [--projects DIR] [--json | --check | SLUG]
+
+Shows where every /project build stands. It reads the type: build index
+notes under 03-projects/<slug>/ (skipping Archive/ and dot folders), the
+raw/ notes with a "## Plan inputs" section, the linked plan notes, the
+handoff-<name>.md files in ~/projects/<slug>/, and local git.
+
+With no argument it prints a board: one row per project with its phase,
+ticked/total criteria and next action, one sub-line per change repo while
+building or fixing review findings, and a footer naming the ~/projects
+folders with no active index note. A row marked ! has warnings; run
+{SCRIPT_NAME} SLUG to read them.
+
+  --json        print the same data as JSON for agents
+  --check       run the blocking rules (index note, sections, plan link)
+                on the vault files only; print one "<project>: <rule>:
+                <fix>" line per failure and exit 1 if any fail
+  SLUG          print every repo, handoff, warning and unticked criterion
+                of one project (exits 2 if there is no such project)
+
+Options:
+  --vault DIR     notes folder (default: ~/obsidian)
+  --projects DIR  project worktrees folder (default: ~/projects)
+  -h, --help      Show this help.
+
+It writes nothing and runs only local git (merge-base, diff, ls-files,
+log), with optional locks off and no index refresh, so it never blocks a
+git add or commit running in the same worktree. --check runs no git and
+reads nothing under ~/projects.
+"""
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"{SCRIPT_NAME}: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ----------- git -----------
+
+
+@dataclass
+class GitResult:
+    ok: bool
+    out: str
+    err: str
+
+
+def git(cwd: Path, *args: str) -> GitResult:
+    """The only place that runs git. Never raises."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX")
+    }
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    cmd = ["git", "--no-optional-locks", "-c", "diff.autoRefreshIndex=false", "-C", str(cwd), *args]
+    try:
+        p = subprocess.run(
+            cmd, capture_output=True, text=True, errors="surrogateescape", env=env, timeout=GIT_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired:
+        return GitResult(False, "", "timed out")
+    except OSError as e:
+        return GitResult(False, "", str(e))
+    err = p.stderr.strip()
+    if p.returncode != 0 or err:
+        first = err.splitlines()[0] if err else f"exit {p.returncode}"
+        return GitResult(False, p.stdout, first)
+    return GitResult(True, p.stdout, "")
+
+
+# ----------- markdown -----------
+
+
+def split_frontmatter(text: str) -> tuple[dict[str, str], list[str]]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, lines
+    fm: dict[str, str] = {}
+    for i, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return fm, lines[i + 1 :]
+        m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*$", line)
+        if m:
+            fm[m.group(1)] = m.group(2).strip("'\"")
+    return {}, lines
+
+
+def sections(body: list[str]) -> dict[str, list[str]]:
+    """H2 title -> its lines, up to the next H1 or H2. Headings inside code fences don't count."""
+    out: dict[str, list[str]] = {}
+    cur: str | None = None
+    fence = False
+    for line in body:
+        if line.startswith("```") or line.startswith("~~~"):
+            fence = not fence
+        elif not fence and (m := HEADING_RE.match(line)):
+            title = m.group(2)
+            cur = title if len(m.group(1)) == 2 and title not in out else None
+            if cur is not None:
+                out[cur] = []
+            continue
+        if cur is not None:
+            out[cur].append(line)
+    return out
+
+
+def read_note(path: Path) -> tuple[dict[str, str], dict[str, list[str]]]:
+    fm, body = split_frontmatter(path.read_text(errors="replace"))
+    return fm, sections(body)
+
+
+# ----------- model -----------
+
+
+@dataclass
+class Repo:
+    name: str
+    role: str | None
+    branch: str | None = None
+    base: str | None = None
+    worktree: str | None = None
+    state: str | None = None
+    diff: str | None = None
+    findings: str | None = None
+
+
+@dataclass
+class Project:
+    slug: str
+    note: str
+    status: str | None
+    phase: str = ""
+    next: str = ""
+    criteria: tuple[int, int] | None = None
+    unticked: list[str] = field(default_factory=list)
+    repos: list[Repo] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    handoffs: list[Path] = field(default_factory=list)
+    plan_links: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Ctx:
+    vault: Path
+    projects: Path
+    _notes: dict[str, Path] | None = None
+
+    def find_note(self, stem: str) -> Path | None:
+        if self._notes is None:
+            self._notes = {}
+            for root, dirs, files in os.walk(self.vault):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                for f in files:
+                    if f.endswith(".md"):
+                        self._notes.setdefault(f[:-3], Path(root) / f)
+        return self._notes.get(stem)
+
+    def rel(self, path: Path) -> str:
+        try:
+            return str(path.relative_to(self.vault))
+        except ValueError:
+            return str(path)
+
+    def local(self, text: str) -> Path:
+        """Map a '~/projects/...' worktree string onto the --projects folder."""
+        prefix = "~/projects"
+        if text == prefix or text.startswith(prefix + "/"):
+            return self.projects / text[len(prefix) :].lstrip("/")
+        return Path(text).expanduser()
+
+
+# ----------- parsing -----------
+
+
+def parse_repos(lines: list[str], warnings: list[str]) -> list[Repo]:
+    repos = []
+    for line in lines:
+        if not line.startswith("- "):
+            continue
+        m = BULLET_RE.match(line)
+        if not m:
+            warnings.append(f"sections: can't parse Repos bullet \"{line[:60]}\"; use the project.md format")
+            continue
+        name, rest = m.groups()
+        role_m = ROLE_RE.match(rest)
+        repo = Repo(name=name, role=role_m.group(1) if role_m else None)
+        if repo.role is None:
+            warnings.append(f"sections: {name} has no change, context or in-place role; add one to its bullet")
+            repos.append(repo)
+            continue
+        for key, rx in FIELD_RES.items():
+            if fm := rx.search(rest):
+                setattr(repo, key, fm.group(1))
+        missing = [k for k in REQUIRED[repo.role] if getattr(repo, k) is None]
+        if missing:
+            warnings.append(f"sections: {repo.role} bullet {name} has no {', '.join(missing)}; add it to the bullet")
+        repos.append(repo)
+    return repos
+
+
+def parse_criteria(lines: list[str]) -> tuple[tuple[int, int], list[str]]:
+    ticked = total = 0
+    unticked = []
+    for line in lines:
+        if m := CHECKBOX_RE.match(line):
+            total += 1
+            if m.group(1) == " ":
+                unticked.append(m.group(2))
+            else:
+                ticked += 1
+    return (ticked, total), unticked
+
+
+def load_project(ctx: Ctx, index: Path) -> Project:
+    fm, secs = read_note(index)
+    p = Project(slug=index.parent.name, note=ctx.rel(index), status=fm.get("status") or None)
+    for name in ("Repos", "Acceptance criteria", "Notes"):
+        if name not in secs:
+            p.warnings.append(f"sections: no ## {name} heading; fix the index note")
+    p.repos = parse_repos(secs.get("Repos", []), p.warnings)
+    if "Acceptance criteria" in secs:
+        p.criteria, p.unticked = parse_criteria(secs["Acceptance criteria"])
+        if p.criteria[1] == 0:
+            p.warnings.append("sections: ## Acceptance criteria has no checkbox; add a - [ ] criterion")
+    for line in secs.get("Notes", []):
+        p.plan_links += PLAN_LINK_RE.findall(line)
+    return p
+
+
+# ----------- repo states -----------
+
+
+def stamp_epoch(stamp: str) -> float:
+    return datetime.strptime(stamp, "%Y-%m-%d %H:%M").timestamp()
+
+
+def building_state(wt: Path, base: str | None) -> tuple[str, str | None, str | None]:
+    """(state, diff text, git error)."""
+    if base in ("pending", "failed"):
+        return base, base, None
+    if base is None or not wt.is_dir():
+        return "unknown", None, None
+    mb = git(wt, "merge-base", "HEAD", base)
+    if not mb.ok:
+        return "unknown", None, mb.err
+    numstat = git(wt, "diff", "--numstat", mb.out.strip())
+    if not numstat.ok:
+        return "unknown", None, numstat.err
+    files = added = deleted = 0
+    for line in numstat.out.splitlines():
+        a, d, _ = line.split("\t", 2)
+        if a == "0" and d == "0":
+            continue
+        files += 1
+        if a != "-":
+            added += int(a)
+            deleted += int(d)
+    others = git(wt, "ls-files", "-z", "--others", "--exclude-standard")
+    if not others.ok:
+        return "unknown", None, others.err
+    untracked = sum(1 for path in others.out.split("\0") if path)
+    if files == 0 and untracked == 0:
+        return "no diff", "no diff", None
+    parts = [f"{files} file{'' if files == 1 else 's'} +{added} -{deleted}"] if files else []
+    if untracked:
+        parts.append(f"{untracked} untracked")
+    return "changed", ", ".join(parts), None
+
+
+def review_state(wt: Path, stamp: str) -> tuple[str, str | None]:
+    """(state, git error). A change counts when it lands after the end of the stamped minute."""
+    if not wt.is_dir():
+        return "unknown", None
+    end = stamp_epoch(stamp) + STAMP_MINUTE_S
+    log = git(wt, "log", "-1", "--format=%ct")
+    if not log.ok:
+        return "unknown", log.err
+    if int(log.out.strip() or 0) >= end:
+        return "ready to re-review", None
+    files = git(wt, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if not files.ok:
+        return "unknown", files.err
+    for rel in files.out.split("\0"):
+        if not rel:
+            continue
+        try:
+            st = os.stat(wt / rel)
+        except OSError:
+            continue
+        if st.st_mtime >= end:
+            return "ready to re-review", None
+    return "fixing", None
+
+
+def findings_stamps(path: Path) -> list[str]:
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return []
+    return [m.group(1) for line in text.splitlines() if (m := FINDINGS_RE.match(line))]
+
+
+# ----------- phases -----------
+
+
+def resolve_plans(ctx: Ctx, links: list[str]) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """((created, stem, status) per linked plan, oldest first; plan link problems)."""
+    plans: list[tuple[str, str, str]] = []
+    problems = []
+    for stem in links:
+        path = ctx.find_note(stem)
+        if path is None:
+            problems.append(f"plan link: [[{stem}]] not found; fix the link in ## Notes")
+            continue
+        fm, _ = read_note(path)
+        if fm.get("type") != "plan":
+            problems.append(f"plan link: [[{stem}]] is not type: plan; fix the link in ## Notes")
+            continue
+        plans.append((fm.get("created", ""), stem, fm.get("status", "")))
+    plans.sort()
+    return plans, problems
+
+
+def first_with(repos: list[Repo], state: str) -> Repo | None:
+    return next((r for r in repos if r.state == state), None)
+
+
+def assess(ctx: Ctx, p: Project, detail: bool) -> None:
+    folder = ctx.projects / p.slug
+    change = [r for r in p.repos if r.role == "change"]
+    worktree_repos = [r for r in p.repos if r.role in ("change", "context")]
+    p.handoffs = sorted(folder.glob("handoff-*.md")) if folder.is_dir() else []
+
+    plans, problems = resolve_plans(ctx, p.plan_links)
+    p.warnings += problems
+    plan = plans[-1] if plans else None
+    if len(p.plan_links) > 1:
+        using = f"; using [[{plan[1]}]]" if plan else ""
+        p.warnings.append(f"two plans: {len(p.plan_links)} notes linked with — plan{using}")
+
+    if p.handoffs and not any(s in ("approved", "implemented") for _, _, s in plans):
+        p.warnings.append("plan status: handoffs exist but no linked plan is approved; approve the plan")
+    have = [r.name for r in change if (folder / f"handoff-{r.name}.md").is_file()]
+    if have and len(have) < len(change):
+        lacking = ", ".join(r.name for r in change if r.name not in have)
+        p.warnings.append(f"handoffs: no handoff file for {lacking}; rerun /project handoff")
+    if worktree_repos and not folder.is_dir():
+        p.warnings.append(f"project folder: {folder} is missing; run /project promote")
+    elif worktree_repos:
+        for r in worktree_repos:
+            if r.worktree and not ctx.local(r.worktree).is_dir():
+                p.warnings.append(
+                    f"project folder: {r.name} worktree {r.worktree} is missing; create it with /project promote"
+                )
+    for r in worktree_repos:
+        if r.base in ("pending", "failed"):
+            p.warnings.append(f"base: {r.name} base is {r.base}; rerun /project promote")
+
+    def git_warning(r: Repo, err: str | None) -> None:
+        if err:
+            p.warnings.append(f"{r.name}: git failed ({err})")
+
+    st = p.status
+    if st == "needs-review":
+        p.phase, p.next = "needs-review", "you: mark PRs ready, archive once merged"
+    elif st == "implemented":
+        p.phase = "implemented"
+        if p.unticked:
+            p.next = "you: tick by-hand criteria"
+        else:
+            p.next = "/project ship" if change else "you: archive"
+    elif st == "in-progress":
+        stamps = {r.name: findings_stamps(folder / f"handoff-{r.name}.md") for r in change}
+        every = [s for h in p.handoffs for s in findings_stamps(h)]
+        if every:
+            p.phase = "review findings"
+            latest = stamp_epoch(max(every))
+            for r in change:
+                recent = [s for s in stamps[r.name] if latest - stamp_epoch(s) <= REVIEW_WINDOW_S]
+                if recent:
+                    r.findings = max(recent)
+                    r.state, err = review_state(folder / r.name, r.findings)
+                    git_warning(r, err)
+                else:
+                    r.state = "no findings"
+            fixing = first_with(change, "fixing")
+            p.next = f"fix findings in {fixing.name}" if fixing else "/project review"
+        elif p.handoffs:
+            p.phase = "building"
+            for r in change:
+                r.state, r.diff, err = building_state(folder / r.name, r.base)
+                git_warning(r, err)
+            idle = first_with(change, "no diff")
+            p.next = f"run framework in {idle.name}" if idle else "/project review"
+        else:
+            p.phase, p.next = "building by hand", "you: finish by hand, then set status: implemented"
+    elif st == "planning":
+        if p.handoffs:
+            p.phase, p.next = "plan approved", "you: fix status, handoffs exist but status is planning"
+            p.warnings.insert(0, "status: handoffs exist but status is planning; set status: in-progress")
+        elif not p.plan_links:
+            p.phase, p.next = "promoted", "/plan-from-grill"
+        elif plan is None:
+            p.phase, p.next = "unknown", "you: fix the plan link in ## Notes"
+        elif plan[2] in ("approved", "implemented"):
+            p.phase = "plan approved"
+            p.next = "/project handoff" if change else "you: set status: in-progress, build by hand"
+        elif plan[2] == "draft":
+            p.phase, p.next = "plan draft", "you: approve plan"
+        else:
+            p.phase, p.next = "unknown", f"you: fix plan status: {plan[2] or 'missing'}"
+            p.warnings.append(f"plan status: [[{plan[1]}]] has status {plan[2] or 'missing'}")
+    else:
+        p.phase, p.next = "unknown", f"you: fix status: {st or 'missing'}"
+        p.warnings.append(
+            f"status: index status is {st or 'missing'}; use planning, in-progress, implemented or needs-review"
+        )
+
+    if detail:
+        for r in worktree_repos:
+            if p.phase == "building" and r.role == "change":
+                continue
+            state, r.diff, err = building_state(folder / r.name, r.base)
+            if r.state is None:
+                r.state = state
+            git_warning(r, err)
+
+
+def load_grill(ctx: Ctx, path: Path) -> Project | None:
+    _, secs = read_note(path)
+    if "Plan inputs" not in secs:
+        return None
+    lines = secs["Plan inputs"]
+    slug = None
+    for i, line in enumerate(lines):
+        if line.strip() == "**Slug**":
+            rest = [ln.strip() for ln in lines[i + 1 :] if ln.strip()]
+            slug = rest[0].strip("`") if rest else None
+            break
+    p = Project(slug=slug or path.stem, note=ctx.rel(path), status=None, phase="grilled")
+    p.next = f"you: read, then /project promote {p.note}"
+    if slug is None:
+        p.warnings.append("sections: no **Slug** in ## Plan inputs; labelled by file name")
+    return p
+
+
+def has_build_note(folder: Path) -> Path | None:
+    preferred = folder / f"01-{folder.name}-index.md"
+    notes = sorted(folder.glob("*.md"), key=lambda n: n != preferred)
+    for note in notes:
+        fm, _ = split_frontmatter(note.read_text(errors="replace"))
+        if fm.get("type") == "build":
+            return note
+    return None
+
+
+def project_indexes(root: Path) -> list[tuple[Path, Path]]:
+    """(folder, type: build note) per project folder under 03-projects/, skipping Archive/ and dot folders."""
+    found = []
+    if root.is_dir():
+        for folder in sorted(root.iterdir()):
+            if not folder.is_dir() or folder.name.startswith(".") or folder.name == "Archive":
+                continue
+            if index := has_build_note(folder):
+                found.append((folder, index))
+    return found
+
+
+def check(ctx: Ctx) -> list[str]:
+    """The blocking rules. Reads only vault files and never calls git."""
+    failures = []
+    for folder, index in project_indexes(ctx.vault / "03-projects"):
+        slug = folder.name
+        problems = []
+        if not SLUG_RE.match(slug) or len(slug) > SLUG_MAX:
+            problems.append(f"index note: folder name {slug} isn't a valid slug; rename the folder")
+        if index.name != f"01-{slug}-index.md":
+            problems.append(f"index note: {index.name} isn't named 01-{slug}-index.md; rename it")
+        p = load_project(ctx, index)
+        problems += p.warnings
+        problems += resolve_plans(ctx, p.plan_links)[1]
+        failures += [f"{slug}: {w}" for w in problems]
+    return failures
+
+
+def discover(ctx: Ctx, detail_slug: str | None = None) -> tuple[list[Project], list[dict[str, str]]]:
+    root = ctx.vault / "03-projects"
+    projects = [load_project(ctx, index) for _, index in project_indexes(root)]
+    active = {p.slug for p in projects}
+    raw = ctx.vault / "raw"
+    if raw.is_dir():
+        for note in sorted(raw.glob("*.md")):
+            g = load_grill(ctx, note)
+            if g and g.slug not in active:
+                projects.append(g)
+    for p in projects:
+        if p.phase != "grilled":
+            assess(ctx, p, detail=p.slug == detail_slug)
+    projects.sort(key=lambda p: (PHASE_ORDER.index(p.phase), p.slug))
+
+    no_index = []
+    if ctx.projects.is_dir():
+        for folder in sorted(ctx.projects.iterdir()):
+            if folder.name.startswith(".") or not folder.is_dir() or folder.name in active:
+                continue
+            if (root / "Archive" / folder.name).is_dir():
+                fix = "its index note is archived; remove its worktrees and the folder"
+            else:
+                fix = "no index note; promote its grill note or remove the folder"
+            no_index.append({"folder": folder.name, "fix": fix})
+    return projects, no_index
+
+
+# ----------- output -----------
+
+
+def to_json(projects: list[Project], no_index: list[dict[str, str]]) -> dict:
+    return {
+        "projects": [
+            {
+                "slug": p.slug,
+                "phase": p.phase,
+                "status": p.status,
+                "criteria": {"ticked": p.criteria[0], "total": p.criteria[1]} if p.criteria else None,
+                "next": p.next,
+                "note": p.note,
+                "warnings": p.warnings,
+                "repos": [
+                    {"name": r.name, "role": r.role, "state": r.state, "diff": r.diff, "findings": r.findings}
+                    for r in p.repos
+                ],
+            }
+            for p in projects
+        ],
+        "no_index": no_index,
+    }
+
+
+def criteria_text(p: Project) -> str:
+    return f"{p.criteria[0]}/{p.criteria[1]}" if p.criteria else "-"
+
+
+def sub_lines(p: Project) -> list[Repo]:
+    if p.phase not in ("building", "review findings"):
+        return []
+    return [r for r in p.repos if r.role == "change" and r.state is not None]
+
+
+def render_board(projects: list[Project], no_index: list[dict[str, str]]) -> str:
+    names = ["PROJECT"] + [p.slug for p in projects] + [f"  {r.name}" for p in projects for r in sub_lines(p)]
+    name_w = max(map(len, names)) + 2
+    phase_w = max([len("PHASE")] + [len(p.phase) for p in projects]) + 3
+    out = ["PROJECT".ljust(name_w + 2) + "PHASE".ljust(phase_w) + "CRITERIA  NEXT"]
+    for p in projects:
+        mark = "! " if p.warnings else "  "
+        out.append(p.slug.ljust(name_w) + mark + p.phase.ljust(phase_w) + criteria_text(p).ljust(10) + p.next)
+        for r in sub_lines(p):
+            out.append(f"  {r.name}".ljust(name_w + 2) + (r.diff if p.phase == "building" and r.diff else r.state))
+    if no_index:
+        out.append("")
+        out.append("~/projects folders with no active index note: " + ", ".join(f["folder"] for f in no_index))
+        out.append(f"run {SCRIPT_NAME} SLUG to read a project's warnings; folders are listed with --json")
+    return "\n".join(out)
+
+
+def render_detail(p: Project) -> str:
+    out = [f"{p.slug}  {'! ' if p.warnings else ''}{p.phase}  criteria {criteria_text(p)}"]
+    out.append(f"status:  {p.status or '-'}")
+    out.append(f"next:    {p.next}")
+    out.append(f"note:    {p.note}")
+    out.append("")
+    out.append("repos:")
+    for r in p.repos or []:
+        fields = [f"role {r.role or '?'}"]
+        fields += [f"{k} {getattr(r, k)}" for k in ("branch", "base", "worktree") if getattr(r, k)]
+        if r.diff or r.state:
+            fields.append(f"diff {r.diff or r.state}")
+        if p.phase == "review findings" and r.role == "change":
+            fields.append(f"review {r.state}" + (f" ({r.findings})" if r.findings else ""))
+        out.append(f"  {r.name}: " + ", ".join(fields))
+    if not p.repos:
+        out.append("  none")
+    out.append("handoffs:")
+    out += [f"  {h}" for h in p.handoffs] or ["  none"]
+    out.append("warnings:")
+    out += [f"  {w}" for w in p.warnings] or ["  none"]
+    out.append("unticked criteria:")
+    out += [f"  - [ ] {c}" for c in p.unticked] or ["  none"]
+    return "\n".join(out)
+
+
+# ----------- main -----------
+
+
+def main(argv: list[str]) -> int:
+    vault = Path.home() / "obsidian"
+    projects_dir = Path.home() / "projects"
+    as_json = False
+    as_check = False
+    slug = None
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a in ("-h", "--help"):
+            print(usage(), end="")
+            return 0
+        if a in ("--vault", "--projects"):
+            if not args:
+                die(f"{a} needs a value")
+            value = Path(args.pop(0)).expanduser()
+            if a == "--vault":
+                vault = value
+            else:
+                projects_dir = value
+        elif a == "--json":
+            as_json = True
+        elif a == "--check":
+            as_check = True
+        elif a.startswith("-"):
+            print(f"Unknown option: {a}", file=sys.stderr)
+            print(usage(), end="", file=sys.stderr)
+            return 1
+        elif slug is None:
+            slug = a
+        else:
+            die("give at most one SLUG (see -h)")
+    if as_json + as_check + bool(slug) > 1:
+        die("use only one of --json, --check and SLUG")
+    if slug and (not SLUG_RE.match(slug) or len(slug) > SLUG_MAX):
+        die(f"not a valid slug: {slug}", 2)
+    if not vault.is_dir():
+        die(f"no notes folder at {vault}")
+
+    ctx = Ctx(vault=vault, projects=projects_dir)
+    if as_check:
+        failures = check(ctx)
+        for line in failures:
+            print(line)
+        return 1 if failures else 0
+    projects, no_index = discover(ctx, detail_slug=slug)
+    if slug:
+        match = next((p for p in projects if p.slug == slug), None)
+        if match is None:
+            die(f"no project or grill note named {slug}", 2)
+        print(render_detail(match))
+    elif as_json:
+        print(json.dumps(to_json(projects, no_index), indent=2))
+    else:
+        print(render_board(projects, no_index))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

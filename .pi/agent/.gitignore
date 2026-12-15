@@ -10,6 +10,8 @@
 !/model-tiers.json
 !/prompts/
 !/prompts/**
+!/codemode-workflows/
+!/codemode-workflows/**
 !settings.json
 
 # Permission review log — machine-generated, do not track.

@@ -29,12 +29,25 @@ accent = "#f6c17"
 # WSL defaults to a drawn cursor, which hides the real cursor from Ghostty cursor shaders.
 host_cursor = "native"
 pane_gaps = true
+status_indicators = "dots"
 
 agent_panel_sort = "priority"
 show_agent_labels_on_pane_borders = true
 
 [ui.sidebar.agents]
 rows = [["state_icon", "agent", "pane"], ["workspace"]]
+
+# $criteria, $phase and $next are set by the project-board plugin (bin/sync) on
+# workspaces whose label is a project slug. Other workspaces just hide them.
+[ui.sidebar.spaces]
+rows = [
+  ["state_icon", { token = "workspace", bold = true }, "$criteria"],
+  [
+    { token = "$phase", rules = [{ starts_with = "!", fg = "#b4637a" }] },
+    { token = "$next", rules = [{ starts_with = "→ you:", bold = true }] },
+  ],
+  [{ token = "branch", dim = true }, { token = "git_status", dim = true }],
+]
 
 [[keys.command]]
 key = "ctrl+h"
@@ -89,9 +102,16 @@ command = "chmarax.herdr-nvim.pick-file"
 description = "open file from agent output"
 [ui.toast]
 delivery = "herdr"
+delay_seconds = 1
 
 [ui.sound]
 enabled = false
+
+[[keys.command]]
+key = "prefix+alt+p"
+type = "plugin_action"
+command = "project-board.open-board"
+description = "project board"
 
 [[keys.command]]
 key = "prefix+alt+g"

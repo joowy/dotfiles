@@ -1,3 +1,5 @@
 *
 !agent-detection
 !config.toml
+!project-board
+!project-board/**

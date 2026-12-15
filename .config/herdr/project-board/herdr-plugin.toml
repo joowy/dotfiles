@@ -1,0 +1,41 @@
+id = "project-board"
+name = "project-board"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Show each /project build's criteria, phase and next action in the herdr sidebar"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "sync"
+title = "project board: sync workspace tokens"
+contexts = ["pane", "workspace"]
+command = ["bin/sync"]
+
+[[actions]]
+id = "open-board"
+title = "project board: open"
+contexts = ["pane", "workspace"]
+command = ["bin/open-board"]
+
+[[panes]]
+id = "board"
+title = "project board"
+placement = "popup"
+width = "80%"
+height = "60%"
+command = ["bin/board"]
+
+[[startup]]
+command = ["bin/sync"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["bin/sync"]
+
+[[events]]
+on = "workspace.focused"
+command = ["bin/sync"]
+
+[[events]]
+on = "workspace.created"
+command = ["bin/sync"]

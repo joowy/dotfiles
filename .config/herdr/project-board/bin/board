@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# ABOUTME: Project board popup: pick a project or grill note with fzf and jump to its workspace.
+# ABOUTME: Enter focuses or creates the workspace labelled with the slug; ctrl-o opens the row's note in Obsidian.
+
+set -uo pipefail
+
+export PATH="$HOME/.local/share/mise/shims:$PATH"
+
+ps=${PROJECT_STATUS:-$HOME/bin/project-status}
+
+die() {
+  printf '%s\n' "$1" >&2
+  read -r -n 1 -p "press a key to close" _
+  exit 1
+}
+
+open_note() {
+  obsidian vault=obsidian open "path=$1" >/dev/null || die "could not open $1 in Obsidian"
+}
+
+json=$("$ps" --json) || die "project-status --json failed"
+
+# Fields: slug, phase, note, then the padded display line.
+rows=$(jq -r '
+  def pad($n): . + (" " * ([$n - length, 0] | max));
+  .projects
+  | map(. + {mark: ((if (.warnings | length) > 0 then "! " else "" end) + .phase),
+             crit: (if .criteria then "\(.criteria.ticked)/\(.criteria.total)" else "-" end)}) as $ps
+  | ($ps | map(.slug | length) | max // 0) as $sw
+  | ($ps | map(.mark | length) | max // 0) as $mw
+  | $ps[]
+  | [.slug, .phase, .note, "\(.slug | pad($sw + 2))\(.mark | pad($mw + 2))\(.crit | pad(8))\(.next)"]
+  | @tsv' <<<"$json")
+
+[ -n "$rows" ] || die "no projects or grill notes"
+
+picked=$(fzf --delimiter $'\t' --with-nth 4 --expect ctrl-o \
+  --header 'enter: go to workspace   ctrl-o: open note' \
+  --preview "$ps {1}" --preview-window 'down,60%' <<<"$rows") || exit 0
+
+key=$(head -n 1 <<<"$picked")
+row=$(sed -n 2p <<<"$picked")
+IFS=$'\t' read -r slug phase note _ <<<"$row"
+
+if [ "$key" = ctrl-o ] || [ "$phase" = grilled ] || [ ! -d "$HOME/projects/$slug" ]; then
+  open_note "$note"
+  exit 0
+fi
+
+workspaces=$(herdr workspace list) || die "herdr workspace list failed"
+matches=$(jq -r --arg s "$slug" '
+  .result.workspaces[] | select(.label == $s)
+  | [.workspace_id, "\(.number): \(.label)  \(.tab_count) tabs, \(.pane_count) panes"] | @tsv' <<<"$workspaces")
+count=$(grep -c . <<<"$matches")
+
+case "$count" in
+  0)
+    herdr workspace create --label "$slug" --cwd "$HOME/projects/$slug" >/dev/null || die "could not create workspace $slug"
+    ;;
+  1)
+    herdr workspace focus "$(cut -f 1 <<<"$matches")" >/dev/null || die "could not focus workspace $slug"
+    ;;
+  *)
+    choice=$(fzf --delimiter $'\t' --with-nth 2 --header "workspaces labelled $slug" <<<"$matches") || exit 0
+    herdr workspace focus "$(cut -f 1 <<<"$choice")" >/dev/null || die "could not focus workspace $slug"
+    ;;
+esac

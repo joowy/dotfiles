@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# ABOUTME: Opens the project-board popup pane.
+
+exec herdr plugin pane open --plugin project-board --entrypoint board --placement popup

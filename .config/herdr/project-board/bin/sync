@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# ABOUTME: Reports each project's phase, criteria and next action as Space tokens on the workspaces labelled with its slug.
+# ABOUTME: Coalesces bursts of events: one sync runs at a time under lockf, and a final sync follows the last request.
+
+set -uo pipefail
+
+export PATH="$HOME/.local/share/mise/shims:$PATH"
+
+state=${HERDR_PLUGIN_STATE_DIR:?HERDR_PLUGIN_STATE_DIR is not set}
+pending=$state/pending
+lock=$state/lock
+log=$state/sync.log
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
+fail() {
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$log"
+}
+
+sync_once() {
+  local workspaces projects rc err id action phase criteria next
+  err=$state/project-status.err
+
+  if ! workspaces=$(herdr workspace list) || ! jq -e '.result.workspaces' >/dev/null 2>&1 <<<"$workspaces"; then
+    fail "herdr workspace list failed; tokens kept"
+    return
+  fi
+
+  projects=$("${PROJECT_STATUS:-$HOME/bin/project-status}" --json 2>"$err")
+  rc=$?
+  if [ "$rc" -ne 0 ] || ! jq -e '.projects' >/dev/null 2>&1 <<<"$projects"; then
+    fail "project-status --json failed (exit $rc): $(head -n 1 "$err"); tokens kept"
+    return
+  fi
+
+  # One line per workspace: id, then "set" with the three tokens or "clear".
+  while IFS=$'\t' read -r id action phase criteria next; do
+    if [ "$action" = set ]; then
+      herdr workspace report-metadata "$id" --source project-board \
+        --token "phase=$phase" --token "criteria=$criteria" --token "next=$next" >/dev/null
+    else
+      herdr workspace report-metadata "$id" --source project-board \
+        --clear-token phase --clear-token criteria --clear-token next >/dev/null
+    fi
+  done < <(jq -r --argjson ps "$projects" '
+    def icon: {"grilled": "💡", "promoted": "📌", "plan draft": "📝", "plan approved": "🆗",
+               "building": "🔨", "building by hand": "✋", "review findings": "🔍",
+               "implemented": "📦", "needs-review": "👀", "unknown": "❓"}[.] // .;
+    ($ps.projects | map({key: .slug, value: .}) | from_entries) as $by
+    | .result.workspaces[]
+    | $by[.label // ""] as $p
+    | if $p == null then [.workspace_id, "clear", "", "", ""]
+      else [.workspace_id, "set",
+            ((if ($p.warnings | length) > 0 then "! " else "" end) + ($p.phase | icon)),
+            (if $p.criteria then "\($p.criteria.ticked)/\($p.criteria.total)" else "-" end),
+            ("→ " + $p.next)]
+      end
+    | @tsv' <<<"$workspaces")
+}
+
+if [ "${1:-}" = --locked ]; then
+  while [ -e "$pending" ]; do
+    rm -f "$pending"
+    sync_once
+  done
+  exit 0
+fi
+
+mkdir -p "$state"
+touch "$pending"
+# A failed flock means another sync holds the lock; it will see pending.
+# Looking again after release catches a request that landed after the holder's last look.
+# flock -n is the Linux form of the macOS `lockf -s -t 0 -k`.
+while [ -e "$pending" ]; do
+  flock -n "$lock" "$self" --locked || exit 0
+done
