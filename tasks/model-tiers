@@ -5,6 +5,7 @@
 //
 //   model-tiers              validate, then write every consumer
 //   model-tiers --dry-run    print what would change, write nothing
+//   model-tiers --check      fail if an agent has no tier or a stale model line; write nothing (pre-commit)
 //   model-tiers --help       this text
 //
 // Tiers: fast (cheap), default (medium), large (planner class).
@@ -40,11 +41,12 @@ const settingsPath = path.join(agentDirectory, "settings.json");
 
 const arguments_ = process.argv.slice(2);
 if (arguments_.includes("--help") || arguments_.includes("-h")) {
-  const header = fs.readFileSync(__filename, "utf8").split("\n").slice(1, 23);
+  const header = fs.readFileSync(__filename, "utf8").split("\n").slice(1, 24);
   console.log(header.map((line) => line.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const isDryRun = arguments_.includes("--dry-run");
+const isCheck = arguments_.includes("--check");
 
 function fail(message) {
   console.error(`model-tiers: ${message}`);
@@ -123,6 +125,7 @@ function setKey(object, key, value, label, notes) {
 // Agent files: the tier line selects a tier, and the sync writes the real
 // model line right after it.
 const agentTiers = {};
+const agentProblems = [];
 if (fs.existsSync(agentsDirectory)) {
   for (const fileName of fs.readdirSync(agentsDirectory).filter((entry) => entry.endsWith(".md"))) {
     const filePath = path.join(agentsDirectory, fileName);
@@ -131,7 +134,16 @@ if (fs.existsSync(agentsDirectory)) {
     const frontmatter = frontmatterMatch?.[1] ?? "";
     const name = /^name:\s*(.+?)\s*$/m.exec(frontmatter)?.[1];
     const tier = /^tier:\s*(\S+)\s*$/m.exec(frontmatter)?.[1];
-    if (!name || !tier) continue;
+    if (!name) {
+      agentProblems.push(`agents/${fileName}: frontmatter has no name line`);
+      continue;
+    }
+    if (!tier) {
+      agentProblems.push(
+        `agents/${fileName}: no tier line, so model-tiers cannot choose its model. Add "tier: fast", "tier: default", or "tier: large".`,
+      );
+      continue;
+    }
     const model = tierModel(tier, `agents/${fileName}`);
     agentTiers[name] = tier;
 
@@ -150,6 +162,8 @@ if (fs.existsSync(agentsDirectory)) {
     });
   }
 }
+
+if (agentProblems.length > 0) fail(`${agentProblems.join("\n")}\nNothing was written.`);
 
 // subagents-lite.json: agent.default covers agents with no tier. It outranks
 // the frontmatter model, so every tagged agent also gets its own entry, which
@@ -214,6 +228,18 @@ if (fs.existsSync(agentsDirectory)) {
 }
 
 // --- report and write ------------------------------------------------------
+if (isCheck) {
+  const agentDrift = plannedWrites.filter(({ filePath }) => filePath.startsWith(agentsDirectory + path.sep));
+  if (agentDrift.length > 0) {
+    fail(
+      `agent model lines are out of date:\n${agentDrift
+        .map(({ filePath, notes }) => `  ${path.basename(filePath)}: ${notes.join("; ")}`)
+        .join("\n")}\nRun mise run model-tiers, then commit again.`,
+    );
+  }
+  console.log("model-tiers: every agent has a supported tier.");
+  process.exit(0);
+}
 if (plannedWrites.length === 0) {
   console.log("model-tiers: everything already matches. Nothing to do.");
   process.exit(0);

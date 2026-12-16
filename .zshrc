@@ -133,3 +133,4 @@ alias cl="claude"
 alias lsa='eza --long --all --icons=auto --no-permissions --no-user --header --sort=modified --reverse --modified --created'
 
 alias pio="pi --model anthropic/claude-opus-5-5"
+alias pih="pi --model anthropic/claude-haiku-5-5"

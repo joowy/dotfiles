@@ -97,7 +97,7 @@ if (!notePath || !Array.isArray(repos) || repos.length === 0) {
 }
 
 const READ_ONLY =
-  "Rules: read-only. Create, edit, delete, stage, commit and push nothing. Do not use the codemode tool. Use read, grep and bash directly.";
+  "Rules: read-only. Create, edit, delete and stage nothing.";
 
 // ---------- Step 1: explore ----------
 
@@ -143,7 +143,7 @@ let plan;
 try {
   const planned = toText(
     await tools.Agent({
-      agent: "general-purpose",
+      agent: "Planner",
       description: "plan from grill note",
       prompt: [
         `Plan the work described in the grill note at ${notePath}. Read the note first, especially its Plan inputs section.`,
@@ -272,7 +272,7 @@ for (let round = 1; round <= MAX_ROUNDS; round += 1) {
   try {
     revision = toText(
       await tools.Agent({
-        agent: "general-purpose",
+        agent: "Planner",
         description: `revise plan (round ${round})`,
         prompt: [
           `Revise this plan to fix the blocking findings. The grill note is at ${notePath}; it stays the source of truth.`,

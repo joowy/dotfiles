@@ -50,7 +50,6 @@ function reviewPrompt(lens) {
     "",
     `Lens: ${lens.name}. Look only at ${lens.focus}. Other reviewers cover the other lenses, so do not report findings outside this lens.`,
     "",
-    "Do not use the codemode tool. Use read, grep, and bash directly.",
     "Do not edit any file.",
     "",
     "End your reply with exactly one final line in this form, where the number counts your P0 and P1 findings:",

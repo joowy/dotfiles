@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: model-tiers-check
+        name: every agent has a supported model tier
+        entry: tasks/model-tiers --check
+        language: system
+        pass_filenames: false
+        files: ^\.pi/agent/(agents/.*\.md|model-tiers\.json)$

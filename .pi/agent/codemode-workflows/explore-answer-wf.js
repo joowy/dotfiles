@@ -21,7 +21,7 @@ const CITATION_RULES = [
   "Cite every claim: a file path with a line number for code, a note name for the vault, a session file for a past conversation.",
   "Quote exact identifiers, commands and numbers. Do not paraphrase them.",
   "If you cannot find evidence, say so. Do not guess.",
-  "Rules: read-only. Create, edit, delete, stage, commit and push nothing. Do not use the codemode tool. Use read, grep, find and bash directly.",
+  "Rules: read-only. Create, edit, delete and stage nothing.",
   "Be concise: findings with citations, not a tour.",
 ].join("\n");
 
