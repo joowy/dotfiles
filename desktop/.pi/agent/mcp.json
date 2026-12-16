@@ -1,0 +1,40 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--executable-path",
+        "/usr/bin/chromium"
+      ],
+      "exposure": "codemode",
+      "description": "Browser automation via Playwright accessibility snapshots"
+    },
+    "blender": {
+      "command": "uvx",
+      "args": ["blender-mcp"],
+      "exposure": "codemode",
+      "description": "Control a running Blender instance: scene info, create and edit objects, run Blender Python"
+    },
+    "nvidia-comfy": {
+      "command": "/home/joey/.local/bin/comfy-mcp",
+      "args": [],
+      "env": {
+        "COMFY_BIN": "/home/joey/.local/bin/comfy"
+      },
+      "exposure": "codemode",
+      "description": "Control the local ComfyUI (Desktop app on port 8188): run workflows and templates, generate images and 3D, fetch outputs"
+    },
+    "comfy-amd": {
+      "command": "/home/joey/.local/bin/comfy-mcp",
+      "args": [],
+      "env": {
+        "COMFY_BIN": "/home/joey/.local/bin/comfy",
+        "COMFY_LOCAL_URL": "http://127.0.0.1:8189"
+      },
+      "exposure": "codemode",
+      "description": "Control the second ComfyUI on the AMD RX 6800 XT (ROCm, port 8189): run workflows and templates, generate images, fetch outputs. Shares models and outputs with the NVIDIA instance"
+    }
+  }
+}
