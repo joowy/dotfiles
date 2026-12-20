@@ -32,11 +32,10 @@ Run the section named by the first word. No word: run **Bare dispatch**. Any oth
 
 ### Vault checks
 
-End every vault edit with these, from the vault root, and fix any failure:
+End every vault edit with this, from the vault root, and fix any failure:
 
 ```
 uv run --locked --project .scripts/frontmatter note-frontmatter check 03-projects/<slug> 03-projects/01-projects-index.md
-uv run --script ~/.config/mise/scripts/validate_index_notes.py --only 03-projects/
 ```
 
 ### Base check

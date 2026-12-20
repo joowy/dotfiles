@@ -97,10 +97,9 @@ Source: [[<grill note filename without .md>]]
 
 `<next command>` is `/project handoff`, run from `~/projects/<slug>`, when inside a project. Otherwise it is `/implement-plan <plan note path>`.
 
-Inside a project, also add `- [[<plan stem>]] — plan` under the index note's `## Notes` heading, then run the vault checks from `/home/joey/obsidian` and fix any failure:
+Inside a project, also add `- [[<plan stem>]] — plan` under the index note's `## Notes` heading, then run the vault check from `/home/joey/obsidian` and fix any failure:
 
 - `uv run --locked --project .scripts/frontmatter note-frontmatter check 03-projects/<slug> 03-projects/01-projects-index.md`
-- `uv run --script ~/.config/mise/scripts/validate_index_notes.py --only 03-projects/`
 
 ## Step 5: Report
 
