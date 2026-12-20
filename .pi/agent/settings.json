@@ -10,7 +10,8 @@
     "npm:pi-slash-suggest",
     "npm:@gotgenes/pi-permission-system",
     "npm:@narumitw/pi-usage",
-    "npm:@gotgenes/pi-anthropic-auth"
+    "npm:@gotgenes/pi-anthropic-auth",
+    "/home/joey/repos/pi-extensions"
   ],
   "defaultTools": [
     "+codemode"

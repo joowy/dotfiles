@@ -95,6 +95,7 @@ uv = "latest"                         # Python project and package management; m
 "pacman:go" = "latest"
 "pacman:cmake" = "latest"
 "pacman:github-cli" = "latest"
+"pacman:pre-commit" = "latest"        # pre-push hook in ~/repos/pi-extensions
 "pacman:fastfetch" = "latest"
 # --- login shell ------------------------------------------------------------
 # Replaces the manual `chsh -s $(which zsh)` the old README asked for.
@@ -106,6 +107,9 @@ login_shell = "zsh"
 # A fork: `forksync` keeps feat/my-changes rebased on the original's main.
 "~/repos/herdr-nvim" = { url = "https://github.com/joowy/herdr-nvim.git", ref = "feat/my-changes" }
 "~/repos/pi-private-folder-guard" = { url = "https://github.com/joowy/pi-private-folder-guard.git" }
+# Joey's pi extensions. Private. settings.json loads it as a local package by
+# absolute path; the bootstrap task installs its dev tools and push hook.
+"~/repos/pi-extensions" = { url = "https://github.com/joowy/pi-extensions.git" }
 "~/repos/docker-images" = { url = "https://github.com/joowy/docker-images.git" }
 # The vault. Private, so log in to GitHub first. It must exist before the
 # bootstrap task, because the private guard installer needs it. A dirty

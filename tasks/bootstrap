@@ -83,7 +83,7 @@ install_herdr() {
   herdr completion zsh >"$HOME/.zfunc/_herdr"
 }
 
-# --- 3. pi and the Obsidian private guard -----------------------------------
+# --- 3. pi, the Obsidian private guard and the pi extensions ---------------
 install_pi() {
   if ! command -v pi >/dev/null 2>&1 && [ ! -x "$HOME/.pi/agent/bin/pi" ]; then
     say "installing pi"
@@ -102,6 +102,17 @@ install_pi() {
     "$HOME/repos/pi-private-folder-guard/install.sh" --vault "$HOME/obsidian"
   else
     warn "$HOME/repos/pi-private-folder-guard is missing, skipping the guard"
+  fi
+
+  # pi loads this repository's extensions/ folder straight from the clone
+  # (see "packages" in settings.json), so it needs no build. npm install only
+  # fetches the type check and test tools; the hook runs them before a push.
+  local extensions_repository="$HOME/repos/pi-extensions"
+  if [ -f "$extensions_repository/package.json" ]; then
+    say "setting up the pi extensions repository"
+    (cd "$extensions_repository" && npm install && pre-commit install --hook-type pre-push)
+  else
+    warn "$extensions_repository is missing, so pi will not load its extensions"
   fi
 }
 
