@@ -26,6 +26,6 @@ When the sandbox blocks a file edit, give me a shell command that makes the edit
 
 ## Important Folders
 
-- `~/repos/`: My local git clones of code projects: my own tools, other people's projects, and practice repos like LeetCode.
+- `~/repos/`: My local git clones of code projects
 - `~/.config/mise/`: My dotfiles git repo, which is also the global mise config and links config files into my home folder.
-- `~/obsidian/`: My knowledge base, with its own rules in `AGENTS.md` and `99-meta/`.
+- `~/obsidian/`: My knowledge base
