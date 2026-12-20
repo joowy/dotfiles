@@ -53,7 +53,7 @@ def usage() -> str:
     return f"""Usage: {SCRIPT_NAME} [--vault DIR] [--projects DIR] [--json | --check | SLUG]
 
 Shows where every /project build stands. It reads the type: build index
-notes under 03-projects/<slug>/ (skipping Archive/ and dot folders), the
+notes under 03-projects/<slug>/ (skipping archive/ and dot folders), the
 raw/ notes with a "## Plan inputs" section, the linked plan notes, the
 handoff-<name>.md files in ~/projects/<slug>/, and local git.
 
@@ -508,11 +508,11 @@ def has_build_note(folder: Path) -> Path | None:
 
 
 def project_indexes(root: Path) -> list[tuple[Path, Path]]:
-    """(folder, type: build note) per project folder under 03-projects/, skipping Archive/ and dot folders."""
+    """(folder, type: build note) per project folder under 03-projects/, skipping archive/ and dot folders."""
     found = []
     if root.is_dir():
         for folder in sorted(root.iterdir()):
-            if not folder.is_dir() or folder.name.startswith(".") or folder.name == "Archive":
+            if not folder.is_dir() or folder.name.startswith(".") or folder.name == "archive":
                 continue
             if index := has_build_note(folder):
                 found.append((folder, index))
@@ -556,7 +556,7 @@ def discover(ctx: Ctx, detail_slug: str | None = None) -> tuple[list[Project], l
         for folder in sorted(ctx.projects.iterdir()):
             if folder.name.startswith(".") or not folder.is_dir() or folder.name in active:
                 continue
-            if (root / "Archive" / folder.name).is_dir():
+            if (root / "archive" / folder.name).is_dir():
                 fix = "its index note is archived; remove its worktrees and the folder"
             else:
                 fix = "no index note; promote its grill note or remove the folder"
