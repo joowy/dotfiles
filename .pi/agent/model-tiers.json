@@ -1,5 +1,10 @@
 {
   "fast": "anthropic/claude-haiku-5-5",
   "default": "anthropic/claude-sonnet-5-5",
-  "large": "anthropic/claude-opus-5-5"
+  "large": "anthropic/claude-opus-5-5",
+  "codex": {
+    "default": "openai-codex/gpt-6.2-sol",
+    "large": "openai-codex/gpt-6.2-sol",
+    "extraScopedModels": ["openai-codex/gpt-6.3-astra"]
+  }
 }

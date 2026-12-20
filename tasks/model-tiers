@@ -1,25 +1,20 @@
 #!/usr/bin/env node
 // mise task: model-tiers — apply the model tiers in ~/.pi/agent/model-tiers.json.
 //
-// Edit one file, run `mise run model-tiers`, then /reload in pi.
+//   model-tiers                      sync Claude fallbacks and the saved shared plan
+//   model-tiers --plan claude|codex   switch shared tiers without editing tracked agent models or Pi startup settings
+//   model-tiers --dry-run             show changes without writing; can be combined with --plan
+//   model-tiers --check               check tracked Claude fallbacks without writing (pre-commit)
+//   model-tiers --help                show this help
 //
-//   model-tiers              validate, then write every consumer
-//   model-tiers --dry-run    print what would change, write nothing
-//   model-tiers --check      fail if an agent has no tier or a stale model line; write nothing (pre-commit)
-//   model-tiers --help       this text
+// Shared tiers update subagents-lite.json, the permission judge, and pi-herdr
+// naming. Subagents-lite's per-agent settings outrank the agent frontmatter.
+// Pi reloads subagent settings on /reload. Wait for running agents first.
 //
-// Tiers: fast (cheap), default (medium), large (planner class).
-//
-// Consumers, and the tag that selects a tier:
-//   agents/*.md (repo source)  `tier: fast` in the frontmatter -> model line
-//   permission-judge/config    "judgeTier": "fast"   -> judgeModel
-//   pi-herdr.json              "naming": { "tier": "fast" } -> naming.model
-//   subagents-lite.json        agent.default = default tier; agent.<Name> per tagged agent
-//                              (a per-agent entry outranks agent.default and the frontmatter)
-//   settings.json              defaultProvider/defaultModel = large tier. tier models are added to enabledModels if missing.
-//
-// Every tier model is checked against `pi --list-models` first. One unknown
-// model aborts the run before any file changes.
+// The top-level fast/default/large tiers in model-tiers.json are the Claude
+// plan. The codex object overrides them. A separate local file remembers the
+// shared plan, so switching never changes the configured Pi startup model.
+// Every tier being applied is checked against `pi --list-models` first.
 
 "use strict";
 
@@ -29,11 +24,10 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
 const TIER_NAMES = ["fast", "default", "large"];
-const agentDirectory = path.join(os.homedir(), ".pi", "agent");
+const PLAN_NAMES = ["claude", "codex"];
+const agentDirectory = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
 const tiersPath = path.join(agentDirectory, "model-tiers.json");
-// ~/.pi/agent/agents is a symlink to the repository directory, so the task
-// edits the sources next to the real model-tiers.json directly.
-const agentsDirectory = path.join(path.dirname(fs.realpathSync(tiersPath)), "agents");
+const sharedPlanPath = path.join(agentDirectory, "model-tier-plan.json");
 const judgeConfigPath = path.join(agentDirectory, "extensions", "permission-judge", "config.json");
 const herdrSettingsPath = path.join(agentDirectory, "pi-herdr.json");
 const subagentsPath = path.join(agentDirectory, "subagents-lite.json");
@@ -41,12 +35,20 @@ const settingsPath = path.join(agentDirectory, "settings.json");
 
 const arguments_ = process.argv.slice(2);
 if (arguments_.includes("--help") || arguments_.includes("-h")) {
-  const header = fs.readFileSync(__filename, "utf8").split("\n").slice(1, 24);
-  console.log(header.map((line) => line.replace(/^\/\/ ?/, "")).join("\n"));
+  const header = fs.readFileSync(__filename, "utf8").split("\n").slice(1);
+  const endOfHeader = header.findIndex((line) => !line.startsWith("//"));
+  console.log(header.slice(0, endOfHeader).map((line) => line.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const isDryRun = arguments_.includes("--dry-run");
 const isCheck = arguments_.includes("--check");
+const planArgumentIndex = arguments_.indexOf("--plan");
+const requestedPlan = planArgumentIndex === -1 ? undefined : arguments_[planArgumentIndex + 1];
+if (planArgumentIndex !== -1 && !PLAN_NAMES.includes(requestedPlan)) fail("--plan requires claude or codex");
+if (isCheck && requestedPlan) fail("--check only checks the tracked Claude fallbacks; omit --plan");
+const unknownArgument = arguments_.find((argument, index) => !["--dry-run", "--check"].includes(argument)
+  && !(planArgumentIndex !== -1 && (index === planArgumentIndex || index === planArgumentIndex + 1)));
+if (unknownArgument) fail(`unknown argument ${unknownArgument}; see --help`);
 
 function fail(message) {
   console.error(`model-tiers: ${message}`);
@@ -66,12 +68,27 @@ function readJsonIfPresent(filePath) {
 }
 
 // --- load and validate the tiers file --------------------------------------
-const tiers = readJson(tiersPath);
+const configuration = readJson(tiersPath);
+// Read and update the tracked agent sources next to the real configuration.
+const agentsDirectory = path.join(path.dirname(fs.realpathSync(tiersPath)), "agents");
+const savedPlan = isCheck ? undefined : readJsonIfPresent(sharedPlanPath)?.plan;
+const selectedPlan = requestedPlan ?? savedPlan ?? "claude";
+if (!PLAN_NAMES.includes(selectedPlan)) fail(`unknown shared plan ${JSON.stringify(selectedPlan)}; use --plan claude or --plan codex`);
+const claudeTiers = Object.fromEntries(TIER_NAMES.map((tierName) => [tierName, configuration[tierName]]));
+const codexOverrides = configuration.codex;
+if (selectedPlan === "codex" && (!codexOverrides || typeof codexOverrides !== "object" || Array.isArray(codexOverrides))) {
+  fail('model-tiers.json must define a "codex" object');
+}
+const tiers = selectedPlan === "codex" ? { ...claudeTiers, ...codexOverrides } : claudeTiers;
+const plansToValidate = { [selectedPlan]: tiers };
+if (!requestedPlan) plansToValidate.claude = claudeTiers;
+const tierModelsToValidate = Object.entries(plansToValidate).flatMap(([plan, planTiers]) =>
+  TIER_NAMES.map((tierName) => ({ plan, tierName, model: planTiers[tierName] })),
+);
 const problems = [];
-for (const tierName of TIER_NAMES) {
-  const value = tiers[tierName];
-  if (typeof value !== "string" || !/^[^/\s]+\/\S+$/.test(value)) {
-    problems.push(`tier "${tierName}" must be "provider/model", got ${JSON.stringify(value)}`);
+for (const { plan, tierName, model } of tierModelsToValidate) {
+  if (typeof model !== "string" || !/^[^/\s]+\/\S+$/.test(model)) {
+    problems.push(`${plan} ${tierName} tier must be "provider/model", got ${JSON.stringify(model)}`);
   }
 }
 if (problems.length > 0) fail(problems.join("\n"));
@@ -87,13 +104,12 @@ for (const line of listing.split("\n").slice(1)) {
   const [provider, model] = line.trim().split(/\s+/);
   if (provider && model) knownModels.add(`${provider}/${model}`);
 }
-for (const tierName of TIER_NAMES) {
-  const value = tiers[tierName];
-  if (knownModels.has(value)) continue;
-  const modelPart = value.split("/").slice(1).join("/");
+for (const { plan, tierName, model } of tierModelsToValidate) {
+  if (knownModels.has(model)) continue;
+  const modelPart = model.split("/").slice(1).join("/");
   const suggestions = [...knownModels].filter((known) => known.includes(modelPart.slice(0, 8))).slice(0, 5);
   problems.push(
-    `tier "${tierName}" names unknown model ${value}` +
+    `${plan} ${tierName} tier names unknown model ${model}` +
       (suggestions.length ? `\n    closest: ${suggestions.join(", ")}` : ""),
   );
 }
@@ -111,9 +127,23 @@ function planJson(filePath, value, notes) {
   plannedWrites.push({ filePath, content: formatJson(value), notes });
 }
 
-function tierModel(tierName, source) {
+function writeAtomically(filePath, content) {
+  const exists = fs.existsSync(filePath);
+  const targetPath = exists ? fs.realpathSync(filePath) : filePath;
+  const mode = exists ? fs.statSync(targetPath).mode & 0o777 : 0o600;
+  const temporaryDirectory = fs.mkdtempSync(path.join(path.dirname(targetPath), ".model-tiers-"));
+  try {
+    const temporaryPath = path.join(temporaryDirectory, "pending");
+    fs.writeFileSync(temporaryPath, content, { mode });
+    fs.renameSync(temporaryPath, targetPath);
+  } finally {
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+}
+
+function tierModel(tierName, source, planTiers = tiers) {
   if (!TIER_NAMES.includes(tierName)) fail(`${source} uses unknown tier "${tierName}"`);
-  return tiers[tierName];
+  return planTiers[tierName];
 }
 
 function setKey(object, key, value, label, notes) {
@@ -144,8 +174,9 @@ if (fs.existsSync(agentsDirectory)) {
       );
       continue;
     }
-    const model = tierModel(tier, `agents/${fileName}`);
+    const model = tierModel(tier, `agents/${fileName}`, claudeTiers);
     agentTiers[name] = tier;
+    if (requestedPlan) continue;
 
     const originalLines = frontmatter.split("\n");
     const previousModel = /^model:\s*(\S+)\s*$/m.exec(frontmatter)?.[1];
@@ -164,6 +195,17 @@ if (fs.existsSync(agentsDirectory)) {
 }
 
 if (agentProblems.length > 0) fail(`${agentProblems.join("\n")}\nNothing was written.`);
+if (isCheck) {
+  if (plannedWrites.length > 0) {
+    fail(
+      `agent model lines are out of date:\n${plannedWrites
+        .map(({ filePath, notes }) => `  ${path.basename(filePath)}: ${notes.join("; ")}`)
+        .join("\n")}\nRun mise run model-tiers, then commit again.`,
+    );
+  }
+  console.log("model-tiers: every agent has a supported tier.");
+  process.exit(0);
+}
 
 // subagents-lite.json: agent.default covers agents with no tier. It outranks
 // the frontmatter model, so every tagged agent also gets its own entry, which
@@ -199,11 +241,11 @@ if (agentProblems.length > 0) fail(`${agentProblems.join("\n")}\nNothing was wri
   }
 }
 
-// settings.json
-{
+// Keep Pi startup and its default scope on the tracked Claude settings.
+if (!requestedPlan) {
   const settings = readJson(settingsPath);
   const notes = [];
-  const [largeProvider, ...largeIdParts] = tiers.large.split("/");
+  const [largeProvider, ...largeIdParts] = claudeTiers.large.split("/");
   const rebuilt = {};
   for (const [key, value] of Object.entries(settings)) {
     if (key === "defaultModel") continue;
@@ -217,7 +259,7 @@ if (agentProblems.length > 0) fail(`${agentProblems.join("\n")}\nNothing was wri
   }
   // Add tier models that enabledModels lacks. Existing entries stay as they are.
   const enabledModels = Array.isArray(settings.enabledModels) ? [...settings.enabledModels] : [];
-  const missingModels = [...new Set(TIER_NAMES.map((tierName) => tiers[tierName]))].filter(
+  const missingModels = [...new Set(TIER_NAMES.map((tierName) => claudeTiers[tierName]))].filter(
     (model) => !enabledModels.includes(model),
   );
   if (missingModels.length > 0) {
@@ -227,26 +269,24 @@ if (agentProblems.length > 0) fail(`${agentProblems.join("\n")}\nNothing was wri
   planJson(settingsPath, rebuilt, notes);
 }
 
-// --- report and write ------------------------------------------------------
-if (isCheck) {
-  const agentDrift = plannedWrites.filter(({ filePath }) => filePath.startsWith(agentsDirectory + path.sep));
-  if (agentDrift.length > 0) {
-    fail(
-      `agent model lines are out of date:\n${agentDrift
-        .map(({ filePath, notes }) => `  ${path.basename(filePath)}: ${notes.join("; ")}`)
-        .join("\n")}\nRun mise run model-tiers, then commit again.`,
-    );
-  }
-  console.log("model-tiers: every agent has a supported tier.");
-  process.exit(0);
+if (requestedPlan && savedPlan !== selectedPlan) {
+  planJson(sharedPlanPath, { plan: selectedPlan }, [`shared plan: ${savedPlan ?? "(unset)"} -> ${selectedPlan}`]);
 }
+
+// --- report and write ------------------------------------------------------
 if (plannedWrites.length === 0) {
-  console.log("model-tiers: everything already matches. Nothing to do.");
+  console.log(`model-tiers: shared ${selectedPlan} tiers already applied.`);
   process.exit(0);
 }
 for (const { filePath, content, notes } of plannedWrites) {
   console.log(`${isDryRun ? "would update" : "updating"} ${filePath}`);
   for (const note of notes) console.log(`  ${note}`);
-  if (!isDryRun) fs.writeFileSync(filePath, content);
+  if (!isDryRun) {
+    try {
+      writeAtomically(filePath, content);
+    } catch (error) {
+      fail(`cannot write ${filePath}: ${error.message}`);
+    }
+  }
 }
-console.log(isDryRun ? "model-tiers: dry run, nothing written." : "model-tiers: done. Run /reload in pi.");
+console.log(isDryRun ? "model-tiers: dry run, nothing written." : `model-tiers: shared ${selectedPlan} tiers applied. Run /reload in Pi when agents are idle.`);

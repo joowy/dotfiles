@@ -141,8 +141,7 @@ function reviewPrompt(repo, lens) {
 }
 
 async function readCriteria() {
-  const { readFile } = await import("node:fs/promises");
-  const text = await readFile(indexPath, "utf8");
+  const text = await tools.read({ path: indexPath });
   const lines = text.split("\n");
   const criteria = [];
   let inSection = false;
