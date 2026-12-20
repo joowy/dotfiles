@@ -16,7 +16,6 @@ The vault root is `~/obsidian`. This skill can be invoked from any directory, so
 3. Build the filename `YYYY-MM-DD-<topic-slug>.md`. Check if it exists in the vault's `raw/` folder (`~/obsidian/raw/`). If it does, append a numeric suffix before the extension: `-1`, then `-2`, then `-3`. Use the first free number.
 4. Distill the conversation into the note format below.
 5. Write the file to `~/obsidian/raw/`.
-6. Tell the user the final file path.
 
 ## Distilling
 

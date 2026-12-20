@@ -1,8 +1,21 @@
 ---
 name: Explore
 description: Fast read-only codebase exploration agent, can ask clarifying questions
-tools: [read, bash, grep, find, ask_user_question]
-extensions: [rpiv-ask-user-question, pi-permission-system, pi-anthropic-auth, anthropic-max-tokens, herdr-agent-state, herdr-blocked-bridge, obsidian-private-guard, permission-judge]
+tools:
+  - read
+  - bash
+  - grep
+  - find
+  - ask_user_question
+extensions:
+  - rpiv-ask-user-question
+  - pi-permission-system
+  - pi-anthropic-auth
+  - anthropic-max-tokens
+  - herdr-agent-state
+  - herdr-blocked-bridge
+  - obsidian-private-guard
+  - permission-judge
 tier: fast
 model: anthropic/claude-haiku-5-5
 thinking: medium

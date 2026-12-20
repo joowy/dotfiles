@@ -1,18 +1,21 @@
 ---
 name: Reviewer
 description: Read-only reviewer for code diffs, plans, proposed solutions, and codebase health. Pass PR or issue content in the prompt; it cannot fetch them.
-tools: [read, grep, bash, ask_user_question]
+tools:
+  - read
+  - grep
+  - find
+  - bash
+  - ask_user_question
 extensions:
-  [
-    rpiv-ask-user-question,
-    pi-permission-system,
-    pi-anthropic-auth,
-    anthropic-max-tokens,
-    herdr-agent-state,
-    herdr-blocked-bridge,
-    obsidian-private-guard,
-    permission-judge,
-  ]
+  - rpiv-ask-user-question
+  - pi-permission-system
+  - pi-anthropic-auth
+  - anthropic-max-tokens
+  - herdr-agent-state
+  - herdr-blocked-bridge
+  - obsidian-private-guard
+  - permission-judge
 tier: default
 model: anthropic/claude-sonnet-5-5
 thinking: high

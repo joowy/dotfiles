@@ -1,15 +1,27 @@
 ---
 name: Fixer
 description: Applies review findings with the smallest correct edits. Used by codemode workflows such as review-lenses.
-tools: [read, bash, edit, write, grep, find]
-extensions: [pi-permission-system, pi-anthropic-auth, anthropic-max-tokens, herdr-agent-state, herdr-blocked-bridge, obsidian-private-guard, permission-judge]
+tools:
+  - read
+  - bash
+  - edit
+  - write
+  - grep
+  - find
+extensions:
+  - pi-permission-system
+  - pi-anthropic-auth
+  - anthropic-max-tokens
+  - herdr-agent-state
+  - herdr-blocked-bridge
+  - obsidian-private-guard
+  - permission-judge
 tier: default
 model: anthropic/claude-sonnet-5-5
 thinking: high
 include_system_prompt: false
 include_context_files: true
 skills: false
-hidden: true
 permission:
   bash:
     "git reset*": deny
