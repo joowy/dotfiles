@@ -25,6 +25,7 @@ Take the first word of the arguments.
 ## Shared rules
 
 - The vault is `/home/joey/obsidian`. Joey is the only approver and the only shipper.
+- A pi session whose cwd is inside the vault cannot reach GitHub: the private folder guard hides the `gh` login there on purpose. `git fetch`, `git clone` of a private repo, `git push` and `gh` all fail with a login error. Do not investigate or work around it. A session started outside the vault (for example in `~` or `~/projects`) can reach GitHub and can still edit the vault.
 - For handoff, review, ship and bare dispatch, the slug comes from the cwd, which must be under `~/projects/<slug>/`. Otherwise stop and say so. Never guess a slug.
 - A change worktree is `~/projects/<slug>/<name>`, one per change repo, and it must hold the finished work. A context worktree is detached and read-only: nothing here edits, stages, commits, switches or checks out anything in it.
 - The project workspace in herdr is used only when `HERDR_ENV` is `1` (see **Project workspace**).
@@ -101,13 +102,18 @@ Argument: the path of a grill note.
 
 1. `test -x ~/bin/project-new` must succeed. If not, stop and print the fix: make sure `~/.config/mise/bin/project-new` exists and is executable (`~/bin` links to that folder).
 2. Find the note. If the given path is gone from `raw/`, take the slug from the filename and look for the same filename under `03-projects/<slug>/`. Check that `## Plan inputs` has every label: Slug, Branch type, Repos, Goal, Intent, Expected outcome, Acceptance criteria, Risks accepted, Decisions, Out of scope, Open questions. Check that the slug matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` and is at most 32 characters, the branch type is `feat`, `fix` or `chore`, there is at least one repo, and every role is `change`, `in-place` or `context`. Otherwise stop and list what is wrong.
-3. Vault steps, in order, skipping each one already done:
+3. Repo preflight, only if there are change or context repos. Nothing in the vault is edited yet.
+   1. For a repo missing from `~/repos`, take the URL from `[bootstrap.repos]` in `~/.config/mise/config.toml`, or ask Joey, and clone it.
+   2. Run the step 5 `project-new` command with `--check` as the first argument. It writes nothing. Each line is `exists|ready|needs-fetch|failed <worktree> <branch|detached> <base|->`, and the reason for each `failed` line is on stderr.
+   3. Any `failed` line: stop, print each repo with its reason, and print the fix. A missing repo or a clone that failed with a login error in a vault session means Joey creates or clones the repo, or reruns promote from pi started in `~`.
+   4. Any `needs-fetch` line while `pwd -P` is inside the vault: stop. Say that this session cannot reach GitHub and that the local `origin/<base>` ref is missing for those repos. Print the fix: start pi in `~` and rerun the same `/project promote` command, or run `git -C ~/repos/<name> fetch origin <base>` in a terminal and rerun here.
+4. Vault steps, in order, skipping each one already done:
    1. If the index note is missing, write it from `99-meta/templates/template-project-index.md` with the alias, `type: build`, `status: planning`, `created: YYYY-MM-DDTHH:mm` and `updated:` with the same value, `tags: [context/personal]`, Intent, Expected outcome, the criteria as `- [ ]` lines, the `## Repos` bullets, `[[<grill stem>]]` under `## Notes`, and wikilinks under `## Related` to existing vault notes about the repos (search by repo name; link only notes that exist).
    2. If the index note already existed, compare each repo bullet's role with the grill. Rewrite every bullet whose role changed into the new role's format with base `pending`. A context repo that became change gets a change bullet.
    3. If the grill note is still in `raw/`, move it into `03-projects/<slug>/`.
    4. If `03-projects/01-projects-index.md` does not link the index note, add `- [[01-<slug>-index|<slug>]]` under `## Projects`.
    5. Run the vault checks.
-4. If there are change or context repos, run `~/bin/project-new` once for all of them. Change repos are positional; each context repo is a `-c` argument. For a repo missing from `~/repos`, take the URL from `[bootstrap.repos]` in `~/.config/mise/config.toml`, or ask Joey.
+5. If there are change or context repos, run `~/bin/project-new` once for all of them. Change repos are positional; each context repo is a `-c` argument.
 
    ```
    ~/bin/project-new <slug> -t <branch type> [-c <context name>[=<base>]]... <change name>[=<base>]...
@@ -119,8 +125,8 @@ Argument: the path of a grill note.
    - context: `` - `<name>`: context - detached, base `pending`, worktree `~/projects/<slug>/<name>` - read only - <line> ``
    - in-place: `` - `<name>`: in-place - edited on main - <change line> ``
 
-   Each output line is `created|exists|failed <worktree> <branch|detached> <base|->`; `detached` marks a context worktree. Rewrite each change and context bullet's base from it: `origin/<base>` for `created` or `exists`, `failed` for `failed`. The last line is `written|unchanged <path to project AGENTS.md>`; that file is regenerated on every run. Run the vault checks.
-5. Print what happened, then start the next step:
+   Each output line is `created|exists|failed <worktree> <branch|detached> <base|-> [stale]`; `detached` marks a context worktree. `stale` means `git fetch` failed and the worktree was made from the local `origin/<base>`, which may be behind GitHub. Treat it as created and name those repos in step 6. Rewrite each change and context bullet's base from it: `origin/<base>` for `created` or `exists`, `failed` for `failed`. The last line is `written|unchanged <path to project AGENTS.md>`; that file is regenerated on every run. Run the vault checks.
+6. Print what happened, including any `stale` repos with the note that their base may be behind GitHub, then start the next step:
    - Any repo failed: print the error and `/project promote <new grill path>` as the retry.
    - No change or context repos: print `/plan-from-grill <new grill path>` and note that herdr was skipped because there is no project folder.
    - Otherwise, when `HERDR_ENV` is `1` and `~/projects/<slug>` exists: find or create the project workspace. If `herdr agent list` has an entry in `.result.agents[]` whose `workspace_id` is that workspace and whose `cwd` is `~/projects/<slug>`, print that the plan session is already running and stop. In a reused workspace run `herdr tab create --workspace <id> --cwd ~/projects/<slug> --label plan --no-focus` and take `.result.root_pane.pane_id` (a workspace created in this stage uses its root pane). Run `herdr agent start <slug> --kind pi --pane <pane id>`, then `herdr agent prompt <slug> "/plan-from-grill"`. Print the workspace label. If a herdr command fails, print the error and the no-herdr lines.

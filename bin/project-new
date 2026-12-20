@@ -1,6 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # ABOUTME: Creates the git worktrees and the generated AGENTS.md of one /project folder under ~/projects/<slug>/.
 # ABOUTME: Idempotent: prints one created|exists|failed line per repo and a final written|unchanged line for AGENTS.md.
+# ABOUTME: --check writes nothing and reports whether each repo can be created without reaching GitHub.
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = []
@@ -19,7 +20,7 @@ SLUG_MAX = 32
 BRANCH_TYPES = ("feat", "fix", "chore")
 GIT_TIMEOUT_S = 120
 
-USAGE = f"""Usage: {SCRIPT_NAME} SLUG -t TYPE [-c NAME[=BASE]]... NAME[=BASE]...
+USAGE = f"""Usage: {SCRIPT_NAME} [--check] SLUG -t TYPE [-c NAME[=BASE]]... NAME[=BASE]...
 
 Creates ~/projects/SLUG/NAME as a git worktree of ~/repos/NAME.
 
@@ -28,12 +29,23 @@ Creates ~/projects/SLUG/NAME as a git worktree of ~/repos/NAME.
   -t TYPE         branch type: feat, fix or chore
   --repos DIR     repo folder (default: ~/repos)
   --projects DIR  project folder (default: ~/projects)
+  --check         write nothing; report what a real run would do
   -h, --help      Show this help.
 
 BASE defaults to the repo's origin default branch. Each repo prints one line:
-  created|exists|failed WORKTREE BRANCH|detached BASE|-
+  created|exists|failed WORKTREE BRANCH|detached BASE|- [stale]
 and the last line is:
   written|unchanged PATH-TO-AGENTS.md
+
+If git fetch fails (for example, no GitHub login) and the local
+origin/BASE ref exists, the worktree is made from that ref and the line
+ends with "stale": the base may be behind GitHub.
+
+With --check, each repo prints one line and nothing else runs:
+  exists|ready|needs-fetch|failed WORKTREE BRANCH|detached BASE|-
+ready means the local origin/BASE ref exists, so a run works without
+GitHub. needs-fetch means a run must reach GitHub. The exit code is 1
+when any line is failed.
 
 Reruns are safe: an existing worktree is reported as exists and never touched.
 Nothing is forced and no existing branch is reset.
@@ -81,7 +93,11 @@ def worktree_paths(repo: Path) -> set[Path]:
     return {Path(line.split(" ", 1)[1]).resolve() for line in out.splitlines() if line.startswith("worktree ")}
 
 
-def make_worktree(repos: Path, folder: Path, slug: str, branch_type: str, spec: Spec) -> str:
+def has_ref(repo: Path, ref: str) -> bool:
+    return git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}")[0]
+
+
+def make_worktree(repos: Path, folder: Path, slug: str, branch_type: str, spec: Spec, check: bool) -> str:
     repo = repos.resolve() / spec.name
     wt = folder / spec.name
     branch = "detached" if spec.context else f"{branch_type}/{slug}"
@@ -100,10 +116,20 @@ def make_worktree(repos: Path, folder: Path, slug: str, branch_type: str, spec: 
     if wt.exists():
         return failed(f"{wt} exists but is not a worktree of {repo}", base)
 
+    ref = f"origin/{base}"
+    if check:
+        return f"{'ready' if has_ref(repo, ref) else 'needs-fetch'} {wt} {branch} {base}"
+
+    stale = ""
     ok, err = git(repo, "fetch", "origin", base)
     if not ok:
-        return failed(f"git fetch origin {base} failed ({err})", base)
-    ref = f"origin/{base}"
+        if not has_ref(repo, ref):
+            return failed(f"git fetch origin {base} failed ({err}) and there is no local {ref}", base)
+        print(
+            f"{SCRIPT_NAME}: {spec.name}: git fetch origin {base} failed ({err}); using the local {ref}, which may be behind GitHub",
+            file=sys.stderr,
+        )
+        stale = " stale"
     if spec.context:
         ok, err = git(repo, "worktree", "add", "--detach", str(wt), ref)
     elif git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")[0]:
@@ -112,7 +138,7 @@ def make_worktree(repos: Path, folder: Path, slug: str, branch_type: str, spec: 
         ok, err = git(repo, "worktree", "add", "--no-track", "-b", branch, str(wt), ref)
     if not ok:
         return failed(f"git worktree add failed ({err})", base)
-    return f"created {wt} {branch} {base}"
+    return f"created {wt} {branch} {base}{stale}"
 
 
 def claude_md(slug: str, branch_type: str, specs: list[Spec]) -> str:
@@ -146,6 +172,7 @@ def main(argv: list[str]) -> int:
     projects = Path.home() / "projects"
     branch_type = None
     slug = None
+    check = False
     specs: list[Spec] = []
     args = list(argv)
 
@@ -160,6 +187,9 @@ def main(argv: list[str]) -> int:
         if a in ("-h", "--help"):
             print(USAGE, end="")
             return 0
+        if a == "--check":
+            check = True
+            continue
         if a in ("-t", "-c", "--repos", "--projects"):
             if not args:
                 die(f"{a} needs a value")
@@ -192,12 +222,15 @@ def main(argv: list[str]) -> int:
         die("a repo is listed twice", 2)
 
     folder = projects.expanduser().resolve() / slug
-    folder.mkdir(parents=True, exist_ok=True)
+    if not check:
+        folder.mkdir(parents=True, exist_ok=True)
     failures = 0
     for s in specs:
-        line = make_worktree(repos, folder, slug, branch_type, s)
+        line = make_worktree(repos, folder, slug, branch_type, s, check)
         failures += line.startswith("failed")
         print(line, flush=True)
+    if check:
+        return 1 if failures else 0
 
     path = folder / "AGENTS.md"
     text = claude_md(slug, branch_type, specs)
