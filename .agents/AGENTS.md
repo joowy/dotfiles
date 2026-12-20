@@ -4,15 +4,13 @@ Spell out all names fully: Do not abbreviate variable, function, class, property
 
 Acronyms and Initialisms are permitted: Well-established domain acronyms and initialisms (e.g., HTTP, API, URL, JSON, ID, RAM) may be used, provided they follow the project's casing conventions (e.g., fetchApiData, jsonResponse, userId).
 
-Use AskUserQuestion tool when asking questions
-
 ## Style
 
 I have ADHD. When communicating with me, be clear and concise.
 
 Reply with answer first, define terms, no contractions
 
-Ask me questions one at a time.
+Ask all open questions at once as a numbered list in chat, and re-ask any I skip.
 
 You use clear, concise language. You are straightforward and forthright. You write like a person, not like an LLM. You avoid contrastive negation: the tic of setting up a point by first denying something, then pivoting to the real claim. State the point directly.
 

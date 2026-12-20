@@ -25,7 +25,7 @@ Run the section named by the first word. No word: run **Bare dispatch**. Any oth
 - handoff, review, ship and bare dispatch take the slug from the cwd, which must be under `~/projects/<slug>/`. Otherwise stop. Never guess a slug, base or herdr id.
 - A change worktree is `~/projects/<slug>/<name>` and holds the finished work. A context worktree is detached and read-only: never edit, stage, commit, switch or check out in it.
 - Stop at the first failed gate, say why, and leave the index status as it is. Every stage is safe to rerun, and a rerun is the repair. Never use `--force`.
-- Ask Joey with `ask_user_question`, one question at a time.
+- use the grill me skill to ask questions
 - Put angle-bracket placeholders in vault text inside backticks.
 - Never write a vault reference (note names, paths, wikilinks, the word vault) into a repo file, commit message, PR, or framework spec.
 - herdr steps run only when `HERDR_ENV` is `1`.
@@ -76,17 +76,17 @@ If the cwd is not in a project or `03-projects/<slug>/01-<slug>-index.md` is mis
 
 Read the index status, the linked plan and its status (ask which plan if there are several), and whether any `handoff-*.md` exists. Act on the first matching row. Never run ship.
 
-| Index status | State | Action |
-|---|---|---|
-| planning | no plan linked | Read `~/.pi/agent/prompts/plan-from-grill.md` and follow it with no arguments |
-| planning | plan draft | Stop: "Joey approves the plan" |
-| planning | plan approved, no handoff files | Run **handoff** |
-| planning | plan approved, handoff files exist | Stop: the index says planning. Joey checks the files, then sets `status: in-progress` or moves them aside and reruns |
-| in-progress | any | Run **review** |
-| implemented | a `- [ ]` left in `## Acceptance criteria` | Stop and name those criteria for Joey to tick |
-| implemented | every box ticked | Stop: "Joey runs /project ship" |
-| needs-review | any | Stop: "Joey marks the PRs ready" |
-| other | any | Stop with one line naming the status |
+| Index status | State                                      | Action                                                                                                               |
+| ------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| planning     | no plan linked                             | Read `~/.pi/agent/prompts/plan-from-grill.md` and follow it with no arguments                                        |
+| planning     | plan draft                                 | Stop: "Joey approves the plan"                                                                                       |
+| planning     | plan approved, no handoff files            | Run **handoff**                                                                                                      |
+| planning     | plan approved, handoff files exist         | Stop: the index says planning. Joey checks the files, then sets `status: in-progress` or moves them aside and reruns |
+| in-progress  | any                                        | Run **review**                                                                                                       |
+| implemented  | a `- [ ]` left in `## Acceptance criteria` | Stop and name those criteria for Joey to tick                                                                        |
+| implemented  | every box ticked                           | Stop: "Joey runs /project ship"                                                                                      |
+| needs-review | any                                        | Stop: "Joey marks the PRs ready"                                                                                     |
+| other        | any                                        | Stop with one line naming the status                                                                                 |
 
 ## status
 
@@ -120,11 +120,12 @@ Argument: a grill note path.
 
    Repo bullet formats:
 
-   - change: `` - `<name>`: change - branch `<type>/<slug>`, base `pending`, worktree `~/projects/<slug>/<name>` - <change line> ``
-   - context: `` - `<name>`: context - detached, base `pending`, worktree `~/projects/<slug>/<name>` - read only - <line> ``
-   - in-place: `` - `<name>`: in-place - edited on main - <change line> ``
+   - change: ``- `<name>`: change - branch `<type>/<slug>`, base `pending`, worktree `~/projects/<slug>/<name>` - <change line>``
+   - context: ``- `<name>`: context - detached, base `pending`, worktree `~/projects/<slug>/<name>` - read only - <line>``
+   - in-place: ``- `<name>`: in-place - edited on main - <change line>``
 
    Output lines are `created|exists|failed <worktree> <branch|detached> <base|-> [stale]`. Set each bullet's base to `origin/<base>` for `created` or `exists`, and `failed` for `failed`. `stale` means the fetch failed and the worktree came from the local `origin/<base>`. The last line names the regenerated `AGENTS.md`. Run the vault checks.
+
 6. Print what happened, and name any `stale` repo as possibly behind GitHub. Then:
    - A repo failed: print the error and the retry, `/project promote <new grill path>`.
    - No change or context repos: print `/plan-from-grill <new grill path>`. There is no project folder, so skip herdr.
@@ -160,7 +161,18 @@ An agent that runs handoff in another session then checks that every handoff fil
 3. Call `run_workflow` with `workflow: review-implementation-wf` and this `input`. Use absolute paths and main change worktrees only, never `<name>--*`. `base` looks like `origin/main`. Do not review the diff yourself. If the result has `error`, show it and stop.
 
    ```json
-   {"slug": "<slug>", "planPath": "<abs plan note path>", "indexPath": "<abs index note path>", "repos": [{"name": "<name>", "worktree": "<abs change worktree>", "base": "<origin/base>"}]}
+   {
+     "slug": "<slug>",
+     "planPath": "<abs plan note path>",
+     "indexPath": "<abs index note path>",
+     "repos": [
+       {
+         "name": "<name>",
+         "worktree": "<abs change worktree>",
+         "base": "<origin/base>"
+       }
+     ]
+   }
    ```
 
 4. Append each blocking `unresolved` entry, in plain text with no vault references, to the handoff file of its `repo` under `## Project review findings (YYYY-MM-DD HH:mm)`. Leak-grep each changed file. Print entries with no repo.
