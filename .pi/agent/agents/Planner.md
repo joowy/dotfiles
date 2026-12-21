@@ -17,7 +17,7 @@ extensions:
   - obsidian-private-guard
   - permission-judge
 tier: default
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 thinking: high
 include_system_prompt: false
 include_context_files: true
