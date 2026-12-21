@@ -13,7 +13,7 @@ Run the section named by the first word. No word: run **Bare dispatch**. Any oth
 /project                              run the next stage, or name the gate Joey owns
 /project promote <grill note path>    make the index note, change worktrees and context worktrees
 /project handoff                      write one handoff file per change repo
-/project review                       review every change worktree, report only
+/project review                       review every change worktree, fix blocking findings, review again (max 3 rounds)
 /project ship                         Joey only: commit, push, open linked draft PRs
 /project status [<slug>|--json|--check]
 ```
@@ -157,7 +157,7 @@ An agent that runs handoff in another session then checks that every handoff fil
 
 1. Get the slug and plan, and check the gate, as in handoff steps 1 and 2. Every change repo needs its handoff file. If any is missing, list them and stop.
 2. Run the base check. Then the context check, for each context repo with `<wt>` = `~/projects/<slug>/<name>`: `<wt>` is a detached worktree in `git -C ~/repos/<name> worktree list --porcelain`, `git -C <wt> status --porcelain` is empty, and `git -C <wt> rev-list --count origin/<base>..HEAD` is `0`. Each failure is a blocking context finding. Never send a context worktree to the reviewer.
-3. Call `run_workflow` with `workflow: review-implementation-wf` and this `input`. Use absolute paths and main change worktrees only, never `<name>--*`. `base` looks like `origin/main`. Do not review the diff yourself. If the result has `error`, show it and stop.
+3. Call `run_workflow` with `workflow: review-implementation-wf` and this `input`. Use absolute paths and main change worktrees only, never `<name>--*`. `base` looks like `origin/main`. The workflow runs the loop: it reviews, has a Fixer agent fix every blocking finding (P0 and P1) in each change worktree without asking, and reviews again, for at most `maxRounds` rounds. Fixes stay uncommitted. Do not review or fix the diff yourself, and do not start a second loop. If the result has `error`, show it and stop.
 
    ```json
    {
@@ -170,14 +170,23 @@ An agent that runs handoff in another session then checks that every handoff fil
          "worktree": "<abs change worktree>",
          "base": "<origin/base>"
        }
-     ]
+     ],
+     "maxRounds": 3
    }
    ```
 
-4. Append each blocking `unresolved` entry, in plain text with no vault references, to the handoff file of its `repo` under `## Project review findings (YYYY-MM-DD HH:mm)`. Leak-grep each changed file. Print entries with no repo.
-5. Criteria: if `criteria` is null, print "criteria agent returned no result; no criteria checked" and change no box. Otherwise match each item to its line by text. `proved: true` becomes `- [x]`. An unticked one gets ` - not proved: <reason>`, replacing any old reason. Never untick a box or tick a "(Joey, by hand)" criterion. Set each change bullet's branch to `git -C ~/projects/<slug>/<name> branch --show-current`.
-6. Set `status: implemented` only with no blocking or context findings, an empty `neverReviewed`, and `criteria` not null. Run the vault checks.
-7. Print the blocking findings per repo, the context findings per context repo, the nits, the proved criteria, and the next step: fix and rerun `/project review`, or tick the "(Joey, by hand)" criteria.
+   The result has `status` (`clean`, `blocking-remain`, `never-reviewed` or `fix-failed`), a `rounds` list, and the last round's `unresolved`, `nits` and `neverReviewed`. Each `neverReviewed` entry has `review` (`<repo>:<lens>`) and `reason`.
+
+4. For each round in `rounds`, append that round's blocking `unresolved` entries, in plain text with no vault references, to the handoff file of its `repo` under `## Project review findings (YYYY-MM-DD HH:mm, round <n>)`. Under them add `Fix result:` and a short plain-text summary of that repo's entry in `fixes`, or "not fixed" for the last round. Leak-grep each changed file. Print entries with no repo.
+5. Criteria: if `criteria` is null, print "criteria agent returned no result; no criteria checked" with `criteriaError`, and change no box. Otherwise match each item to its line by text. `proved: true` becomes `- [x]`. An unticked one gets ` - not proved: <reason>`, replacing any old reason. Never untick a box or tick a "(Joey, by hand)" criterion. Set each change bullet's branch to `git -C ~/projects/<slug>/<name> branch --show-current`.
+6. Set `status: implemented` only when the workflow `status` is `clean`, there are no context findings, `neverReviewed` is empty, and `criteria` is not null. Run the vault checks.
+7. Print, in this order:
+   - one line per round: the blocking count per repo, and how many findings the Fixer fixed or rejected,
+   - the workflow `status` in plain words,
+   - every `neverReviewed` entry as `Never reviewed: <repo>:<lens> - <reason>`. Say plainly that a never-reviewed lens means the code was not checked for that lens, so the result is incomplete,
+   - the blocking findings left per repo, the context findings per context repo, the nits, and the proved criteria,
+   - that the fixes are uncommitted in the change worktrees, with `git -C <worktree> status --short` per repo,
+   - the next step: rerun `/project review` (for `blocking-remain`, `never-reviewed` or `fix-failed`), or tick the "(Joey, by hand)" criteria.
 
 When Joey decides on findings, append the decisions under `## Review decisions (YYYY-MM-DD HH:mm)` to each affected handoff file, in plain text with no vault references, and leak-grep it. Add a dated summary line to the plan's `## Review log` and run the vault checks.
 
