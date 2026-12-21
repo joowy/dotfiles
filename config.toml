@@ -117,3 +117,5 @@ login_shell = "zsh"
 "~/obsidian" = { url = "https://github.com/joowy/Obsidian.git" }
 # The vault's pyproject.toml installs this from an absolute path.
 "~/repos/meal-prep-planner" = { url = "https://github.com/joowy/meal-prep-planner.git" }
+# The `project` CLI. bin/project runs it with uv from this clone.
+"~/repos/project-pipeline-cli" = { url = "https://github.com/joowy/project-pipeline-cli.git" }

@@ -32,11 +32,7 @@ Run the section named by the first word. No word: run **Bare dispatch**. Any oth
 
 ### Vault checks
 
-End every vault edit with this, from the vault root, and fix any failure:
-
-```
-uv run --locked --project .scripts/frontmatter note-frontmatter check 03-projects/<slug> 03-projects/01-projects-index.md
-```
+End every vault edit with `~/bin/project check-vault <slug>` and fix any failure.
 
 ### Base check
 
@@ -89,47 +85,15 @@ Read the index status, the linked plan and its status (ask which plan if there a
 
 ## status
 
-Run `~/bin/project-status` with the rest of the arguments as typed, print its output, and do nothing else.
+Run `~/bin/project status` with the rest of the arguments as typed, print its output, and do nothing else.
 
 ## promote
 
 Argument: a grill note path.
 
-1. `~/bin/project-new` must be executable. If not, stop: check `~/.config/mise/bin/project-new`.
-2. Find the note. If it has left `raw/`, look for the same filename under `03-projects/<slug>/`. Stop and list the problems unless:
-   - `## Plan inputs` has every label: Slug, Branch type, Repos, Goal, Intent, Expected outcome, Acceptance criteria, Risks accepted, Decisions, Out of scope, Open questions,
-   - the slug matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` and is at most 32 characters,
-   - the branch type is `feat`, `fix` or `chore`, and
-   - there is at least one repo, and every role is `change`, `in-place` or `context`.
-3. Repo preflight, for change and context repos, before any vault edit:
-   - Clone any repo missing from `~/repos`. The URL is in `[bootstrap.repos]` in `~/.config/mise/config.toml`, or ask Joey.
-   - Run the step 5 command with `--check`. It writes nothing and prints `exists|ready|needs-fetch|failed <worktree> <branch|detached> <base|->`, with reasons on stderr.
-   - Any `failed`: stop, and print each repo with its reason and fix.
-   - Any `needs-fetch` while `pwd -P` is inside the vault: stop. Fix: start pi in `~` and rerun, or run `git -C ~/repos/<name> fetch origin <base>` in a terminal and rerun here.
-4. Vault steps. Skip any that are done, then run the vault checks.
-   - No index note: write it from `99-meta/templates/template-project-index.md` with the alias, `type: build`, `status: planning`, `created` and `updated` set to now (`YYYY-MM-DDTHH:mm`), `tags: [context/personal]`, Intent, Expected outcome, the criteria as `- [ ]` lines, the `## Repos` bullets, `[[<grill stem>]]` under `## Notes`, and `## Related` links to notes that exist about the repos.
-   - Index note exists: rewrite each repo bullet whose role changed in the grill into the new role's format with base `pending`.
-   - Move the grill note from `raw/` into `03-projects/<slug>/`.
-   - Add `- [[01-<slug>-index|<slug>]]` under `## Projects` in `03-projects/01-projects-index.md`.
-5. For change and context repos, run once:
-
-   ```
-   ~/bin/project-new <slug> -t <branch type> [-c <context name>[=<base>]]... <change name>[=<base>]...
-   ```
-
-   Repo bullet formats:
-
-   - change: ``- `<name>`: change - branch `<type>/<slug>`, base `pending`, worktree `~/projects/<slug>/<name>` - <change line>``
-   - context: ``- `<name>`: context - detached, base `pending`, worktree `~/projects/<slug>/<name>` - read only - <line>``
-   - in-place: ``- `<name>`: in-place - edited on main - <change line>``
-
-   Output lines are `created|exists|failed <worktree> <branch|detached> <base|-> [stale]`. Set each bullet's base to `origin/<base>` for `created` or `exists`, and `failed` for `failed`. `stale` means the fetch failed and the worktree came from the local `origin/<base>`. The last line names the regenerated `AGENTS.md`. Run the vault checks.
-
-6. Print what happened, and name any `stale` repo as possibly behind GitHub. Then:
-   - A repo failed: print the error and the retry, `/project promote <new grill path>`.
-   - No change or context repos: print `/plan-from-grill <new grill path>`. There is no project folder, so skip herdr.
-   - herdr: get the workspace. If `herdr agent list` has a `.result.agents[]` entry with that `workspace_id` and `cwd` `~/projects/<slug>`, say the plan session is running and stop. Otherwise start agent `<slug>` in `~/projects/<slug>`, label `plan`, prompt `/plan-from-grill`, and print the workspace label. On a herdr error, print it and the next line.
-   - No herdr: print `cd ~/projects/<slug>` and `/plan-from-grill`.
+1. Run `~/bin/project promote <grill note path>` and print its output. It checks the Plan inputs and the repos, writes the index note, moves the grill note, links the projects index, creates the worktrees, runs the vault checks, and starts the plan session in herdr or prints the next commands. It stops before any vault edit when a check fails. On a non-zero exit, show the error and stop: fix the cause and rerun. Never do its steps by hand.
+2. Add `## Related` links in the index note to notes that exist about the repos. Change nothing else.
+3. Run the vault checks.
 
 ## handoff
 

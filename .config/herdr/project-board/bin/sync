@@ -18,17 +18,17 @@ fail() {
 
 sync_once() {
   local workspaces projects rc err id action phase criteria next
-  err=$state/project-status.err
+  err=$state/project-json.err
 
   if ! workspaces=$(herdr workspace list) || ! jq -e '.result.workspaces' >/dev/null 2>&1 <<<"$workspaces"; then
     fail "herdr workspace list failed; tokens kept"
     return
   fi
 
-  projects=$("${PROJECT_STATUS:-$HOME/bin/project-status}" --json 2>"$err")
+  projects=$("${PROJECT_COMMAND:-$HOME/bin/project}" status --json 2>"$err")
   rc=$?
   if [ "$rc" -ne 0 ] || ! jq -e '.projects' >/dev/null 2>&1 <<<"$projects"; then
-    fail "project-status --json failed (exit $rc): $(head -n 1 "$err"); tokens kept"
+    fail "project status --json failed (exit $rc): $(head -n 1 "$err"); tokens kept"
     return
   fi
 

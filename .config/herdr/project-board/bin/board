@@ -6,7 +6,7 @@ set -uo pipefail
 
 export PATH="$HOME/.local/share/mise/shims:$PATH"
 
-ps=${PROJECT_STATUS:-$HOME/bin/project-status}
+project_command=${PROJECT_COMMAND:-$HOME/bin/project}
 
 die() {
   printf '%s\n' "$1" >&2
@@ -18,7 +18,7 @@ open_note() {
   obsidian vault=obsidian open "path=$1" >/dev/null || die "could not open $1 in Obsidian"
 }
 
-json=$("$ps" --json) || die "project-status --json failed"
+json=$("$project_command" status --json) || die "project status --json failed"
 
 # Fields: slug, phase, note, then the padded display line.
 rows=$(jq -r '
@@ -36,7 +36,7 @@ rows=$(jq -r '
 
 picked=$(fzf --delimiter $'\t' --with-nth 4 --expect ctrl-o \
   --header 'enter: go to workspace   ctrl-o: open note' \
-  --preview "$ps {1}" --preview-window 'down,60%' <<<"$rows") || exit 0
+  --preview "$project_command status {1}" --preview-window 'down,60%' <<<"$rows") || exit 0
 
 key=$(head -n 1 <<<"$picked")
 row=$(sed -n 2p <<<"$picked")
