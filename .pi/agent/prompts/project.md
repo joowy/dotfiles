@@ -90,7 +90,7 @@ Argument: a grill note path.
 ## handoff
 
 1. Use the plan linked from the index `## Notes`. Ask which one if there are several.
-2. Gate: the plan has `status: approved`, and every `## Unresolved` item has a filled `Decision:` line (or the section says None). Only Joey sets these.
+2. Gate: run `~/bin/project check-plan <plan path>`. If it exits with an error, show every failed check it printed and stop. Only Joey sets the approval and the `Decision:` lines. If it prints `route: implement-plan`, there is no change repo to hand off: stop and point to `/implement-plan <plan path>`.
 3. Run the base check.
 4. If any `~/projects/<slug>/handoff-*.md` exists, list them and stop.
 5. Draft one plain-text handoff per change repo that stands on its own. It holds:

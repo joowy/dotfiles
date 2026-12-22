@@ -95,7 +95,7 @@ Source: [[<grill note filename without .md>]]
 <one line per entry in result.rounds: lenses run, blocking count, nit count, any failed lenses. Then list result.neverReviewed, if any.>
 ````
 
-`<next command>` is `/project handoff`, run from `~/projects/<slug>`, when inside a project. Otherwise it is `/implement-plan <plan note path>`.
+`<next command>` is `/project handoff`, run from `~/projects/<slug>`, when inside a project whose index note lists at least one `change` repo under `## Repos`. Otherwise it is `/implement-plan <plan note path>`.
 
 Inside a project, also add `- [[<plan stem>]] — plan` under the index note's `## Notes` heading, then run the vault check from `/home/joey/obsidian` and fix any failure:
 
