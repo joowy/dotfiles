@@ -2,6 +2,7 @@
   "fast": "anthropic/claude-haiku-5-5",
   "default": "anthropic/claude-sonnet-5-6",
   "large": "anthropic/claude-opus-5-6",
+  "review": "openai-codex/gpt-6.3-astra",
   "codex": {
     "default": "openai-codex/gpt-6.2-sol",
     "large": "openai-codex/gpt-6.2-sol",

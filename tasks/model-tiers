@@ -12,7 +12,9 @@
 // Pi reloads subagent settings on /reload. Wait for running agents first.
 //
 // The top-level fast/default/large tiers in model-tiers.json are the Claude
-// plan. The codex object overrides them. A separate local file remembers the
+// plan. The codex object overrides them. The review tier can name any provider
+// and applies to both plans unless codex overrides it. It stays out of the Pi
+// startup model scope. A separate local file remembers the
 // shared plan, so switching never changes the configured Pi startup model.
 // Every tier being applied is checked against `pi --list-models` first.
 
@@ -23,7 +25,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
-const TIER_NAMES = ["fast", "default", "large"];
+const CHAT_TIER_NAMES = ["fast", "default", "large"];
+const TIER_NAMES = [...CHAT_TIER_NAMES, "review"];
 const PLAN_NAMES = ["claude", "codex"];
 const agentDirectory = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
 const tiersPath = path.join(agentDirectory, "model-tiers.json");
@@ -170,7 +173,7 @@ if (fs.existsSync(agentsDirectory)) {
     }
     if (!tier) {
       agentProblems.push(
-        `agents/${fileName}: no tier line, so model-tiers cannot choose its model. Add "tier: fast", "tier: default", or "tier: large".`,
+        `agents/${fileName}: no tier line, so model-tiers cannot choose its model. Add "tier: fast", "tier: default", "tier: large", or "tier: review".`,
       );
       continue;
     }
@@ -259,7 +262,7 @@ if (!requestedPlan) {
   }
   // Add tier models that enabledModels lacks. Existing entries stay as they are.
   const enabledModels = Array.isArray(settings.enabledModels) ? [...settings.enabledModels] : [];
-  const missingModels = [...new Set(TIER_NAMES.map((tierName) => claudeTiers[tierName]))].filter(
+  const missingModels = [...new Set(CHAT_TIER_NAMES.map((tierName) => claudeTiers[tierName]))].filter(
     (model) => !enabledModels.includes(model),
   );
   if (missingModels.length > 0) {

@@ -16,8 +16,8 @@ extensions:
   - herdr-blocked-bridge
   - obsidian-private-guard
   - permission-judge
-tier: default
-model: anthropic/claude-sonnet-5-6
+tier: review
+model: openai-codex/gpt-6.3-astra
 thinking: high
 include_system_prompt: false
 include_context_files: true

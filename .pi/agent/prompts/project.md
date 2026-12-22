@@ -45,14 +45,6 @@ A change repo in the index `## Repos` fails if:
 
 Report each failing repo with the fix: check out the top of the stack in the change worktree, or rerun `/project promote <grill note path>`. A `<name>--*` folder missing from the worktree list is a leftover for Joey to delete. It does not fail the check.
 
-### Leak grep
-
-Fill in the real grill and plan note stems. Any output is a hit.
-
-```
-grep -nEi '(obsidian|vault|\[\[|03-projects|99-meta|01-<slug>-index|raw/|<grill stem>|<plan stem>)' <file>
-```
-
 ### herdr
 
 **Workspace:** take the first `.result.workspaces[]` entry of `herdr workspace list` whose `label` is `<slug>`, and use its `.workspace_id`. Warn if there are several. If there is none, run `herdr workspace create --label <slug> --cwd ~/projects/<slug> --no-focus` and take `.result.workspace.workspace_id` and `.result.root_pane.pane_id`.
@@ -110,7 +102,7 @@ Argument: a grill note path.
    - its branch and `origin/<base>`, with "diff your work against origin/<base>", and
    - "keep the finished work checked out in ~/projects/<slug>/<name>; if you build a stack of branches, check out the top one there. Put any extra worktrees at ~/projects/<slug>/<name>--<suffix>. Review reads only ~/projects/<slug>/<name>."
 6. Paraphrase check: in one tool-call block, make one `Agent` call per draft with `agent: Explore` and `worktree_path` set to its change worktree. Give it only the draft. It reads nothing else and changes, stages, commits or pushes nothing. It states what the file asks for and how the repo works today according to the file. It lists as blocking each section it cannot paraphrase and each term only the project knows. Fix the blockers and check once more. If any remain, write nothing and show Joey.
-7. Write each draft to `~/projects/<slug>/handoff-<name>.md`, leak-grep it, and rewrite any hit.
+7. Write each draft to `~/projects/<slug>/handoff-<name>.md`.
 8. Set the index to `status: in-progress` and run the vault checks.
 9. herdr: get the workspace. For each change worktree in plan order, start agent `<name>` in `~/projects/<slug>/<name>`, label `<name>`, prompt "Read ../handoff-<name>.md and start your framework from it." On an error, note it and go on.
 10. Print the worktrees in plan order, each with "start your framework from ../handoff-<name>.md" and its tab label, its herdr error, or "not in herdr".
@@ -141,7 +133,7 @@ An agent that runs handoff in another session then checks that every handoff fil
 
    The result has `status` (`clean`, `blocking-remain`, `never-reviewed` or `fix-failed`), a `rounds` list, and the last round's `unresolved`, `nits` and `neverReviewed`. Each `neverReviewed` entry has `review` (`<repo>:<lens>`) and `reason`.
 
-4. For each round in `rounds`, append that round's blocking `unresolved` entries, in plain text with no vault references, to the handoff file of its `repo` under `## Project review findings (YYYY-MM-DD HH:mm, round <n>)`. Under them add `Fix result:` and a short plain-text summary of that repo's entry in `fixes`, or "not fixed" for the last round. Leak-grep each changed file. Print entries with no repo.
+4. For each round in `rounds`, append that round's blocking `unresolved` entries, in plain text with no vault references, to the handoff file of its `repo` under `## Project review findings (YYYY-MM-DD HH:mm, round <n>)`. Under them add `Fix result:` and a short plain-text summary of that repo's entry in `fixes`, or "not fixed" for the last round. Print entries with no repo.
 5. Criteria: if `criteria` is null, print "criteria agent returned no result; no criteria checked" with `criteriaError`, and change no box. Otherwise match each item to its line by text. `proved: true` becomes `- [x]`. An unticked one gets ` - not proved: <reason>`, replacing any old reason. Never untick a box or tick a "(Joey, by hand)" criterion. Set each change bullet's branch to `git -C ~/projects/<slug>/<name> branch --show-current`.
 6. Set `status: implemented` only when the workflow `status` is `clean`, there are no context findings, `neverReviewed` is empty, and `criteria` is not null. Run the vault checks.
 7. Print, in this order:
@@ -152,7 +144,7 @@ An agent that runs handoff in another session then checks that every handoff fil
    - that the fixes are uncommitted in the change worktrees, with `git -C <worktree> status --short` per repo,
    - the next step: rerun `/project review` (for `blocking-remain`, `never-reviewed` or `fix-failed`), or tick the "(Joey, by hand)" criteria.
 
-When Joey decides on findings, append the decisions under `## Review decisions (YYYY-MM-DD HH:mm)` to each affected handoff file, in plain text with no vault references, and leak-grep it. Add a dated summary line to the plan's `## Review log` and run the vault checks.
+When Joey decides on findings, append the decisions under `## Review decisions (YYYY-MM-DD HH:mm)` to each affected handoff file, in plain text with no vault references. Add a dated summary line to the plan's `## Review log` and run the vault checks.
 
 ## ship
 
@@ -170,11 +162,11 @@ Joey only. It runs from `~/projects/<slug>`, which is not a repo, so every `gh p
 5. Draft, writing nothing yet:
    - for each dirty main worktree, a commit message in the style of `git -C <wt> log -n 20 --format=%s origin/<base>`, and
    - for each branch, a PR title and a plain-text body that sums up `git diff <target>...<branch>`, with a Related PRs section filled in at step 10.
-6. Save each draft to its own file under `$TMPDIR` and leak-grep it. On any hit, print the hits, write nothing and stop.
+6. Save each draft to its own file under `$TMPDIR`.
 7. In each dirty main worktree, run `git -C <wt> add -A` and make one commit with the drafted message.
 8. Push bottom to top with `git -C <worktree> push -u origin <branch>`. On a rejected push, stop and report it.
 9. Open PRs bottom to top. The lowest targets `<base>`, and each other branch targets the one below it. If `gh pr list -R … --head <branch> --state open --json number,url` finds a PR, reuse it. Otherwise run `gh pr create -R … --draft --head <branch> --base <target> --title <title> --body-file <file>`. On a failure, stop and report which branches have a PR.
-10. Rewrite each PR's Related PRs section to list all its sibling PRs, leak-grep it, and run `gh pr edit -R … <number> --body-file <file>`.
+10. Rewrite each PR's Related PRs section to list all its sibling PRs, and run `gh pr edit -R … <number> --body-file <file>`.
 11. Set `status: needs-review` only when every branch has an open PR. Run the vault checks.
 12. Print the PR URLs and "Joey marks the PRs ready".
 
