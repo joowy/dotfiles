@@ -12,7 +12,7 @@
     },
     "bash": {
       "*": "allow",
-      "rm": "ask",
+      "rm *": "ask",
       "rm -rf *": "deny",
       "* rm -rf *": "deny",
       "* sudo *": "deny",
